@@ -76,3 +76,6 @@ The pinned publisher implementation (https://raw.githubusercontent.com/vhick/por
 
 ## b1r7 process ownership adapter
 The launcher uses Microsoft documented OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject and GetExitCodeProcess with query/synchronization access only. See https://learn.microsoft.com/en-us/windows/win32/procthread/process-security-and-access-rights and https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-queryfullprocessimagenamew . A missing WMI path alone no longer aborts a launch, but unresolved live candidates are not ignored. Windows probe and actual runtime tests remain required.
+
+## b1r8 simplification
+Previous revision notes above are historical. All flag choices now use the same Data/Profile. A verified checkpoint is made before known flag changes or upstream upgrades. The WMI-wide scan and custom consent popups are removed; the exclusive lock and known-path process checks remain, with bounded shutdown waiting. Unknown processes are not treated as proof of ownership. See PORTABILITY.md. PortableApps format documents Data as the persistent user-data folder: https://portableapps.com/development/portableapps.com_format . No change to shared action pins or updater findings.

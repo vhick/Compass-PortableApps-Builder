@@ -1,5 +1,5 @@
 {
-  "builder_revision": "b1r7",
+  "builder_revision": "b1r8",
   "local_fixture_tests_passed": 46,
   "production_status": "blocked-upstream-updater-enabled",
   "windows_runtime_validated": false,
@@ -49,5 +49,8 @@
     "smoke": "failed",
     "packaging_reached": false
   },
-  "b1r7_windows_probe_tests": "pending"
+  "b1r7_windows_probe_tests": "pending",
+  "canonical_profile": "Data/Profile",
+  "b1r8_windows_checkpoint_tests": "pending",
+  "b1r8_windows_runtime": "pending"
 }

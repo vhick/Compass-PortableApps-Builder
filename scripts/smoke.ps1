@@ -20,14 +20,14 @@ $hostRoots=@("$env:LOCALAPPDATA\Compass","$env:APPDATA\Compass","$env:ProgramDat
 $before=Snapshot $hostRoots
 $r=Get-Content work/record.json -Raw | ConvertFrom-Json
 $variant="m$([int]$r.optional_flags.disable_machine_id)e$([int]$r.optional_flags.disable_encryption_win)"
-$profileRel=if($variant -eq "m0e0"){"Data/Profile"}else{"Data/ExperimentalProfiles/$variant/Profile"}
+$profileRel="Data/Profile"
 function Run-Smoke([string]$folder){
   Write-Host "Smoke launch: $folder (variant $variant)"
   $p=Start-Process -FilePath (Join-Path $folder 'CompassPortable.exe') -ArgumentList '--portable-smoke' -PassThru
   if(!$p.WaitForExit(120000)) { throw 'Browser/launcher smoke timed out; disposable runner will clean up' }
   if($p.ExitCode -ne 0){$log=Join-Path $folder 'Data/launcher-errors.log';if(Test-Path $log){Get-Content $log | Out-Host};throw "Smoke exit $($p.ExitCode)"}
   Write-Host "Smoke launcher exited successfully: $folder"
-  if($variant -ne "m0e0" -and (Test-Path (Join-Path $folder "Data/Profile"))){throw "Experimental launch touched default profile"}
+  if(Test-Path (Join-Path $folder "Data/ExperimentalProfiles")){throw "Unexpected extra profile tree"}
   foreach($f in @("$profileRel/Local State","$profileRel/Default/Preferences")){if(!(Test-Path (Join-Path $folder $f))){throw "Profile initialization missing: $f"}}
 }
 Copy-Item -LiteralPath $stage -Destination $test -Recurse -Force

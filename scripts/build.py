@@ -26,7 +26,7 @@ def launcher_lines(r):
     return [r['version'],r['exe'],r['updater_mode'],flag_variant(r)]
 
 def profile_path(r):
-    v=flag_variant(r); return 'Data/Profile' if v=='m0e0' else f'Data/ExperimentalProfiles/{v}/Profile'
+    flag_variant(r); return 'Data/Profile'
 
 def optional_flag_evidence(root):
     # A literal in a verified binary is a hint, not proof that a switch is implemented or effective.
@@ -207,7 +207,7 @@ def stage():
     info=STAGE/'App/AppInfo'; source=STAGE/'Other/Source'; (info/'Launcher').mkdir(parents=True); source.mkdir(parents=True); (STAGE/'App/DefaultData').mkdir(); (STAGE/'Data').mkdir()
     (source/'Compass-LICENSE.txt').write_bytes(raw(r['commit'],'LICENSE'))
     shutil.copy2(ROOT/'NOTICE.md',source/'NOTICE.md'); shutil.copy2(ROOT/'launcher/Launcher.cs',source/'Launcher.cs'); shutil.copy2(ROOT/'docs/PORTABILITY.md',source/'PORTABILITY.md')
-    display=f"{r['version']} {C['revision']} {flag_variant(r)}" + (' RC' if r['updater_mode']=='online-test' or flag_variant(r)!='m0e0' else '')
+    display=f"{r['version']} {C['revision']}"
     (info/'appinfo.ini').write_text(f'''[Format]\nType=PortableApps.comFormat\nVersion=3.9\n\n[Details]\nName=Compass Portable (VL)\nAppID={C['app_id']}\nPublisher=Compass Authors and independent VL packaging\nHomepage=github.com/Compass-Browser/Compass\nCategory=Internet\nDescription=Chromium-based browser with Arc-style spaces and sidebar\nLanguage=Multilingual\n\n[License]\nShareable=true\nOpenSource=true\nFreeware=true\nCommercialUse=true\n\n[Version]\nPackageVersion={r['package_version']}\nDisplayVersion={display}\n\n[Control]\nIcons=1\nStart=CompassPortable.exe\n''',encoding='utf-8')
     (info/'Launcher/CompassPortable.ini').write_text('[Launch]\nProgramExecutable=Compass\\'+exe.name+'\nWaitForProgram=true\n; Compiled custom launcher implements profile and checkpoint management.\n',encoding='utf-8')
     (source/'installer.ini').write_text('[CheckRunning]\nCloseEXE='+exe.name+'\nCloseName=Compass Portable (VL)\n[MainDirectories]\nRemoveAppDirectory=true\nRemoveOtherDirectory=true\n',encoding='ascii')
@@ -215,7 +215,7 @@ def stage():
     repository=os.environ.get('GITHUB_REPOSITORY',''); require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repository),'GITHUB_REPOSITORY missing')
     custom=ROOT/'help.html'; helpfile=STAGE/'help.html'
     if custom.is_file(): shutil.copy2(custom,helpfile)
-    else: helpfile.write_text(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Compass Portable (VL)</title></head><body><h1>Compass Portable (VL)</h1><p>Independent package, {html.escape(display)}. Start CompassPortable.exe, not the internal browser. {html.escape(profile_path(r))} holds this configuration’s browser profile. Optional flags are experimental; never use real credentials. Back up Data while closed.</p><p>Validation candidate when the upstream updater is enabled or experimental flags are selected; the browser-only update-feed DNS rule is not verified isolation. Direct connections only; do not use on networks requiring a proxy. No VM or adapter changes required. Never use real credentials in test builds; do not use as your daily browser. Do not set the browser as default or import another installed profile.</p><p>Check upstream security releases regularly; stop using this candidate if a security update is available until a reviewed package is built. Updates: <a href="https://github.com/{repository}/releases">independent releases</a>. <a href="https://github.com/Compass-Browser/Compass/issues">Upstream support</a>.</p></body></html>',encoding='utf-8')
+    else: helpfile.write_text(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Compass Portable (VL)</title></head><body><h1>Compass Portable (VL)</h1><p>Independent package, {html.escape(display)}. Start CompassPortable.exe. Browser data always lives in Data/Profile. Back up Data while Compass is closed before updating or changing optional flags.</p><p>Optional flag support is unverified; disabling encryption may expose credentials or make existing credentials unreadable. The updater feed restriction is not verified isolation; direct connections only. Chromium may show a security warning. Check upstream security releases regularly and update manually. Do not use validation packages for sensitive browsing.</p><p>Updates: <a href="https://github.com/{repository}/releases">independent releases</a>. <a href="https://github.com/Compass-Browser/Compass/issues">Upstream support</a>. See Other/Source/PORTABILITY.md for migration.</p></body></html>',encoding='utf-8')
     require(re.search(r'<body\b',helpfile.read_text(encoding='utf-8-sig'),re.I),'OFFICIAL_HELP_INVALID')
     write_json(WORK/'record.json',r)
     print(f'Staged browser: {exe}')
@@ -313,7 +313,7 @@ def release_plan(r, engine, rebuild=False):
     kind='installer-only' if rebuild else 'full'
     prefix=f'portable-{channel}-{variant}-portableapps-{engine}-{kind}-v'
     tag=f"{prefix}{r['version']}-{r['revision']}"
-    title=('VALIDATION ONLY - NOT PRODUCTION - ' if candidate else 'Compass Portable (VL) - ')+tag
+    title=f"Compass Portable (VL) {r['version']} {r['revision']} - {engine}" + (f' [{variant}]' if variant!='m0e0' else '') + (' - Validation build' if candidate else '')
     # No repository visibility API call or restriction; caller chooses visibility.
     return {'tag':tag,'prefix':prefix,'title':title,'prune':prune}
 

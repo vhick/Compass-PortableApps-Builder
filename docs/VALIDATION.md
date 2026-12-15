@@ -1,4 +1,4 @@
-# Validation evidence through b1r7
+# Validation evidence through b1r8
 
 ## Confirmed b1r2 baseline
 The supplied `logs_133858388006.zip` (run 49519366789, 2026-12-15) records 18 passing regression tests, both shared pins verified, successful C# preflight and launcher compilation, stable Compass 20261201.2033 / Chromium 159.0.8154.34 / commit dae362a192bc03134e8e710fb3c9b8f6d7f870b2, successful headless/relocation smoke, independent ZIP, validated custom NSIS PAF and complete requested output set. PAF SHA-256: 8b97bc3f78f5c9bc1d1f5bc74918913499ab5c828cded07605c8834c61510bd0. Artifact ID 16867643491. User reports offline GUI launch works. Neither official installer execution nor actual upgrade, online updater isolation, Platform identity, publication or complete host containment is established. Preserve b1r2 kit and artifact as rollback reference.
@@ -23,3 +23,6 @@ The supplied b1r5 log `logs_133945750365.zip` records the preflight `PRIVATE_RC_
 
 ## b1r6 Windows failure and b1r7 local evidence
 The supplied `logs_133951516127.zip` records 42 passing fixture tests, verified shared tags, successful extraction of Compass 20261201.2033 / Chromium 159.0.8154.34, and successful C# compilation with both optional flags enabled. Both flag literals were reported absent by the diagnostic scan. Actual smoke failed with an unresolved process image path; no ZIP, installer or release was generated. b1r7 adds read-only native process probing with query-only fallback, bounded retries, phase/PID diagnostics and a two-clear-scan shutdown check. 46 local Python fixture/static tests pass; the compiled Windows preflight test and actual browser smoke are pending on the next GitHub Actions run. No Windows compiler or runtime was executed locally for b1r7.
+
+## b1r8 local validation
+46 updated Python static/fixture tests pass, including all four configurations sharing Data/Profile, distinct release identities, no WMI scan or custom consent prompts, flag-change checkpoint ordering and unchanged workflow pins. Both workflow YAML files parse. The Windows preflight now also exercises the real launcher checkpoint routine with a file, nested empty folder, flag change, repeat launch, upgrade and downgrade rejection. That C# test and browser smoke are supplied but have not been executed here. Earlier b1r2 build and b1r3 user-confirmed online launch are the established Windows evidence; later revisions are not assumed working. Public release publishing, actual PAF upgrades, complete host containment and updater isolation remain unverified.

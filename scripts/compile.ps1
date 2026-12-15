@@ -11,7 +11,7 @@ if(!(Test-Path -LiteralPath $csc -PathType Leaf)){throw '.NET Framework 4.x C# c
 $csc=(Resolve-Path -LiteralPath $csc).ProviderPath
 Write-Host "Launcher source: $source"
 Write-Host "C# compiler: $csc"
-$commonArgs=@('/nologo','/target:winexe','/platform:x64','/optimize+','/r:System.Management.dll','/r:System.Windows.Forms.dll')
+$commonArgs=@('/nologo','/target:winexe','/platform:x64','/optimize+','/r:System.Windows.Forms.dll')
 if($PreflightOnly){
   # Compile the actual source before acquiring a large upstream payload. No browser execution.
   $temp=Join-Path ([IO.Path]::GetTempPath()) ('CompassCompileCheck-'+[Guid]::NewGuid().ToString('N'))
@@ -24,7 +24,7 @@ if($PreflightOnly){
     Write-Host 'Launcher source compile preflight passed.'
     $ownershipSource=(Resolve-Path -LiteralPath (Join-Path $repo 'tests\OwnershipTests.cs')).ProviderPath
     $ownershipProbe=Join-Path $temp 'OwnershipTests.exe'
-    $ownershipArgs=@('/nologo','/target:exe','/platform:x64','/r:System.Management.dll','/r:System.Windows.Forms.dll','/main:OwnershipTests',"/out:$ownershipProbe",$source,$ownershipSource)
+    $ownershipArgs=@('/nologo','/target:exe','/platform:x64','/r:System.Windows.Forms.dll','/main:OwnershipTests',"/out:$ownershipProbe",$source,$ownershipSource)
     & $csc @ownershipArgs
     if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $ownershipProbe -PathType Leaf)){throw 'OWNERSHIP_TEST_COMPILE_FAILED'}
     & $ownershipProbe

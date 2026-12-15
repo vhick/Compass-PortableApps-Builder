@@ -8,15 +8,15 @@ on:
         options: [custom-nsis, official, both]
         default: custom-nsis
       disable_machine_id:
-        description: Disable machine ID (experimental; Compass support unverified)
+        description: Disable machine ID (optional; support unverified)
         type: boolean
         default: false
       disable_encryption_win:
-        description: Disable Windows browser encryption (experimental; disposable profile only)
+        description: Disable Windows browser encryption (optional; support unverified)
         type: boolean
         default: false
       publish:
-        description: Publish validation release after redistribution review (public or private)
+        description: Publish release after redistribution review
         type: boolean
         default: false
       prune:
@@ -74,7 +74,7 @@ jobs:
           output-dir: work/installers/custom
           engine: custom-nsis
           running-exe: ${{ steps.zip.outputs.running_exe }}
-          package-revision: b1r7
+          package-revision: b1r8
           timeout-seconds: '1800'
       - name: Verify and retain custom-nsis output
         if: ${{ !cancelled() && steps.custom.outcome == 'success' }}
@@ -89,7 +89,7 @@ jobs:
           output-dir: work/installers/official
           engine: official
           running-exe: ${{ steps.zip.outputs.running_exe }}
-          package-revision: b1r7
+          package-revision: b1r8
           timeout-seconds: '1800'
       - name: Verify and retain official output
         if: ${{ !cancelled() && steps.official.outcome == 'success' }}

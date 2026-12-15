@@ -21,7 +21,29 @@ internal static class OwnershipTests {
                 Require(child.WaitForExit(10000),"Child exit timeout");
                 Require(Launcher.ProbeProcess((uint)child.Id,out path,out detail)==Launcher.ProbeState.Exited,"Exited child probe: "+detail);
             }
-            Console.WriteLine("Windows ownership probe tests passed (live image, exited child, folder boundary).");return 0;
+            // Execute real checkpoint logic in the temporary preflight directory.
+            string data=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Data");
+            Directory.CreateDirectory(data);
+            Launcher.Checkpoint("20261201.2033","m0e0");
+            string profile=Path.Combine(data,"Profile");
+            Directory.CreateDirectory(Path.Combine(profile,"empty","nested"));
+            File.WriteAllText(Path.Combine(profile,"marker.txt"),"preserve me");
+            Launcher.Checkpoint("20261201.2033","m1e1");
+            string backups=Path.Combine(data,"Checkpoints");
+            string[] copies=Directory.GetDirectories(backups);
+            Require(copies.Length==1,"Flag change must checkpoint once");
+            Require(File.ReadAllText(Path.Combine(copies[0],"marker.txt"))=="preserve me","Backup file lost");
+            Require(Directory.Exists(Path.Combine(copies[0],"empty","nested")),"Backup empty tree lost");
+            Require(File.ReadAllText(Path.Combine(profile,"marker.txt"))=="preserve me","Canonical profile changed");
+            Require(!Directory.Exists(Path.Combine(data,"ExperimentalProfiles")),"Extra profile tree created");
+            Launcher.Checkpoint("20261201.2033","m1e1");
+            Require(Directory.GetDirectories(backups).Length==1,"Unchanged flags made redundant backup");
+            Launcher.Checkpoint("20261202.2033","m1e1");
+            Require(Directory.GetDirectories(backups).Length==2,"Upgrade backup missing");
+            bool rejected=false;
+            try { Launcher.Checkpoint("20261201.2033","m1e1"); } catch(InvalidOperationException) { rejected=true; }
+            Require(rejected,"Downgrade was accepted");
+            Console.WriteLine("Windows ownership probe tests passed (live image, exited child, folder boundary); canonical profile and checkpoint tests passed.");return 0;
         } catch(Exception e) {Console.Error.WriteLine(e);return 1;}
     }
 }
