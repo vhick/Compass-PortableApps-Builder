@@ -1,0 +1,30 @@
+# Windows acceptance checklist — disposable VM only for b1r1
+
+The first full build uses `publish=false`; choose `both` to validate the two shared engines. A successful build is not production acceptance. Keep screenshots and a test log with the exact upstream tag, commit, binary SHA, builder revision, build_id, compiler, runner and Platform version.
+
+## Automated checks in CI
+- [ ] Both shared tags resolve to the pinned immutable commits.
+- [ ] Stable Windows x64 release and SHA-256 verified.
+- [ ] Archive extraction safe and browser PE, DLL and resources discovered.
+- [ ] Actual C# launcher compilation and original icon extraction.
+- [ ] Actual headless browser execution with portable Local State and Preferences.
+- [ ] App contents unchanged during first smoke, known host directory snapshots unchanged.
+- [ ] Second launch from relocated folder, sentinel file and nested empty directories preserved.
+- [ ] ZIP manifest, CRC, SHA-256, AppID, metadata and no personal Data validated.
+- [ ] Both shared PAF engines produce distinct validated packages with provenance.
+- [ ] Installer-only workflow accepts original ZIP and reproduces selected output type without compiling the browser.
+
+## Manual tests not provided by headless CI
+1. With the VM disconnected, start the launcher from a fresh extracted package. It must warn and use the portable profile. Try with network active: interactive launch must refuse. Do not use the internal browser EXE.
+2. Verify `chrome://version` paths, spaces, pinned tabs, sidebar folders, settings, bookmark persistence, local HTML, and restart. Inspect App before/after for user state. Test normal close, background process exit, concurrent same-folder launch refusal, crash of launcher with browser still running (must refuse new launch), abnormal browser termination and reopen.
+3. On a fresh VM, use Procmon filtered by package executable path plus child process tree and capture registry/filesystem writes before launch, during and after shutdown. Review `%LOCALAPPDATA%`, `%APPDATA%`, `%PROGRAMDATA%`, temp, registry, scheduled tasks and services. Compare with a baseline VM and pre-existing host Compass test profile. Never delete unrelated files. No production approval if unexplained application-owned writes appear. OS-managed logs and Windows security traces must be retained.
+4. Move the closed folder to a different drive letter and path containing spaces. Verify settings and empty directories. Do not claim cross-machine credentials work. With throwaway data, force an upgrade to a newer verified version when available, confirm checkpoint contains all files and nested empty directories, and verify a lower version is rejected. Interrupt a checkpoint in a disposable VM and confirm no source data deletion and safe refusal/retry.
+5. Test both installer engines independently: clean install into `PortableApps/CompassPortable.vl`, reinstall, then upgrade with previous independently built package. Seed nonempty and nested empty directories in Data; compare hashes and directory lists. Confirm obsolete App version files replaced without touching Data. Test running-app refusal and install cancellation. If a second upstream version is unavailable, reinstall test only; upgrade remains unverified. Check both output identities and installer provenance. Installer signatures may be absent, unlike some upstream binaries.
+6. Use the current PortableApps Platform, refresh icons, verify `Compass Portable (VL)` is visible and starts the intended launcher, verify exact .vl directory/AppID for both installers. Test updater against an official package if Compass becomes officially distributed, and verify unrelated official updates continue normally. This requires a connected test environment for Platform updater; do NOT launch the updater-enabled Compass browser while connected. Test official-app coexistence without sharing Data or registry changes. Platform updater isolation remains unverified until this is done.
+7. Test custom root help preservation by placing valid `help.html` in the repository root and rebuilding. For official preflight, deliberately remove staged help in a throwaway integration run; expect `OFFICIAL_HELP_MISSING` from shared packager. Restore file before future builds. Do not bypass this check.
+
+## Production release gate (currently blocked)
+
+The current upstream sets `compass_enable_win_updater=true`. No acceptance JSON can override that check. Do not edit the gate to publish the unsafe binary. Once a genuinely updater-disabled upstream stable binary is available and source/binary relationship is reviewed, run the full build with publish=false. Carry out all manual tests above, including online updater isolation, real upgrades for BOTH installer engines, cross-drive and full runtime traces. Confirm distribution rights, bundled third-party licenses, trademark/installer branding, and rollback constraints. Then create `production-acceptance.json` at repository root with the exact `build_id` from the successful test and the following keys set to true only for actually passed tests: `updater_isolation`, `platform_identity`, `both_installer_upgrades`, `runtime_portability`, `redistribution_review`, `rollback_review`. Commit your supporting test evidence before running the production workflow. Note that committing new evidence files changes the builder fingerprint; maintain evidence externally or add evidence before the tested run. The acceptance JSON alone is excluded from the fingerprint. Runner/toolchain changes can also require revalidation. Never create a false acceptance record.
+
+Run full build with publish=true only after these gates pass. The shared publisher runs dry-run, then production publishing with checksum validation. It never changes repository visibility. Pruning is off unless explicitly selected. If a tag is already present, the builder refuses a duplicate production build; do not overwrite old releases. Bump revision deliberately after reviewing changed inputs. No automatic shared action updates.

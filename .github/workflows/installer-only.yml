@@ -1,0 +1,135 @@
+name: Installer-only rebuild
+on:
+  workflow_dispatch:
+    inputs:
+      reference_type:
+        description: Where to obtain the previously validated ZIP
+        type: choice
+        options: [actions-run, release-tag]
+        default: actions-run
+      reference:
+        description: Same-repository Actions run ID or published release tag
+        type: string
+        required: true
+      installer_engine:
+        description: Installer engine
+        type: choice
+        options: [custom-nsis, official, both]
+        default: custom-nsis
+      publish:
+        description: Publish production release (blocked for updater-enabled upstream builds)
+        type: boolean
+        default: false
+      prune:
+        description: Prune older publisher-managed mutable releases (production only)
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: compass-portableapps-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 55
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REQUEST_ENGINE: ${{ inputs.installer_engine }}
+      REQUEST_PUBLISH: ${{ inputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Preflight and fixture regression tests
+        run: |
+          python -c "import sys; assert sys.version_info >= (3,11), 'Python 3.11+ required'"
+          if ($LASTEXITCODE) { throw 'Python preflight failed' }
+          python -m unittest discover -s tests -v
+          if ($LASTEXITCODE) { throw 'Regression tests failed' }
+      - name: Retrieve same-repository ZIP and checksum
+        env:
+          REF_KIND: ${{ inputs.reference_type }}
+          REF_VALUE: ${{ inputs.reference }}
+        run: ./scripts/retrieve.ps1 -Kind $env:REF_KIND -Reference $env:REF_VALUE
+      - name: Validate original ZIP, source and build identity
+        id: zip
+        run: python scripts/build.py reuse
+      - name: Compile custom-nsis installer
+        id: custom
+        if: ${{ !cancelled() && steps.zip.outcome == 'success' && (inputs.installer_engine == 'custom-nsis' || inputs.installer_engine == 'both') }}
+        continue-on-error: true
+        uses: vhick/Portable-Package-Builder@8bb85bdd4c9f6a75920d626b99a67d77539b509a
+        with:
+          source-dir: work/CompassPortable.vl
+          output-dir: work/installers/custom
+          engine: custom-nsis
+          running-exe: ${{ steps.zip.outputs.running_exe }}
+          package-revision: b1r1
+          timeout-seconds: '1800'
+      - name: Verify and retain custom-nsis output
+        if: ${{ !cancelled() && steps.custom.outcome == 'success' }}
+        run: python scripts/build.py collect --engine custom-nsis --folder work/installers/custom
+      - name: Compile official installer
+        id: official
+        if: ${{ !cancelled() && steps.zip.outcome == 'success' && (inputs.installer_engine == 'official' || inputs.installer_engine == 'both') }}
+        continue-on-error: true
+        uses: vhick/Portable-Package-Builder@8bb85bdd4c9f6a75920d626b99a67d77539b509a
+        with:
+          source-dir: work/CompassPortable.vl
+          output-dir: work/installers/official
+          engine: official
+          running-exe: ${{ steps.zip.outputs.running_exe }}
+          package-revision: b1r1
+          timeout-seconds: '1800'
+      - name: Verify and retain official output
+        if: ${{ !cancelled() && steps.official.outcome == 'success' }}
+        run: python scripts/build.py collect --engine official --folder work/installers/official
+      - name: Require complete output set
+        id: complete
+        if: ${{ !cancelled() && steps.zip.outcome == 'success' }}
+        run: python scripts/build.py complete --engine $env:REQUEST_ENGINE --rebuild
+      - name: Production acceptance gate
+        id: gate
+        if: ${{ success() && inputs.publish && steps.complete.outcome == 'success' }}
+        run: python scripts/build.py gate --engine $env:REQUEST_ENGINE --rebuild
+      - name: Shared publisher dry-run
+        if: ${{ success() && inputs.publish && steps.gate.outcome == 'success' }}
+        uses: vhick/portable-release-publisher@cb64f86ac2d8c67506db5832de07f9ff58cbeaeb
+        with:
+          files: dist/*.paf.exe
+          tag: ${{ steps.gate.outputs.tag }}
+          release-title: ${{ steps.gate.outputs.tag }}
+          tag-prefix: portable-
+          keep-releases: '3'
+          prune: 'false'
+          dry-run: 'true'
+      - name: Shared production publisher
+        id: publish
+        if: ${{ success() && inputs.publish && steps.gate.outcome == 'success' }}
+        uses: vhick/portable-release-publisher@cb64f86ac2d8c67506db5832de07f9ff58cbeaeb
+        with:
+          files: dist/*.paf.exe
+          tag: ${{ steps.gate.outputs.tag }}
+          release-title: ${{ steps.gate.outputs.tag }}
+          tag-prefix: portable-
+          keep-releases: '3'
+          prune: ${{ inputs.prune }}
+          dry-run: 'false'
+      - name: Mark incomplete set (preserve previously validated files)
+        if: ${{ always() && steps.zip.outcome == 'success' && steps.complete.outcome != 'success' }}
+        run: |
+          '{"complete":false,"reason":"One or more requested installers failed; see workflow logs"}' | Set-Content dist/output-set.json -Encoding utf8NoBOM
+      - name: Upload validated test or incomplete outputs
+        if: ${{ always() && steps.zip.outcome == 'success' && (!inputs.publish || steps.publish.outcome != 'success') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: compass-installer-rebuild
+          path: dist/
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0

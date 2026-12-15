@@ -1,0 +1,23 @@
+# Troubleshooting
+
+| Error | Meaning / action |
+|---|---|
+| PRODUCTION_BLOCKED | Expected for current upstream; use publish=false and offline tests only. Real solution is verified updater-disabled browser build. |
+| NO_STABLE_WINDOWS_RELEASE | No suitable stable x64 mini-installer; do not fall back to prerelease or ARM64. |
+| STABLE_VERSION_SCHEME_CHANGED | Upstream changed its date version scheme; review resolver and version mapping. |
+| AMBIGUOUS_WINDOWS_ASSET | Multiple candidate assets; review new naming/architecture before adapting. |
+| ASSET_DIGEST_MISSING / ASSET_INTEGRITY_FAILURE | Missing or mismatched trusted digest/size; do not bypass. |
+| INSTALLER_LAYOUT_CHANGED / BROWSER_LAYOUT_AMBIGUOUS | Review archive listing and executable layout; do not run setup as workaround. |
+| UPDATER_LAYOUT_CHANGED / UPDATER_SOURCE_CHANGED | New updater source shape requires audit. |
+| SHARED_TAG_MOVED | A v1.1.1 tag no longer matches verified commit. Check repository; do not silently repin. |
+| Missing 7-Zip, Python or C# compiler | Runner environment changed. Review trusted runner tooling and provision reviewed version; don't install random SDKs. |
+| Smoke timed out / profile initialization missing | Download logs. Headless mode may behave differently in this fork; don't disable sandbox or skip mandatory checks. |
+| Known host browser directory changed | Review Procmon logs in disposable VM. Do not harvest or delete host profile. |
+| OFFICIAL_HELP_MISSING | Root help.html must exist; generated automatically unless customized. |
+| INCOMPLETE_OUTPUT_SET | Inspect separate installer logs; validated ZIP/other installer retained when available. Use installer-only to retry. |
+| Artifact unavailable | Full-build artifact expired (five days), run ID wrong, or no verified ZIP generated. Re-run full test or use valid release. |
+| Existing untracked profile | Review migration and source ownership. No overwrite or reset. |
+| Downgrade refused | Restore matching old full Data backup with old binaries into a separate copy. |
+| Offline test requires disconnected network | Disconnect all network adapters of disposable VM. Do not try to defeat the check. |
+
+The launcher uses WMI to avoid accidentally acting on unrelated browser processes. An inaccessible process with the same executable name may cause a conservative refusal. Close it voluntarily, not through forced termination. The launcher is unsigned; don't assume guaranteed antivirus compatibility. Never bypass Windows security controls. The upstream browser signature status must be verified separately on actual binaries. If any automated checks fail, retain workflow logs and the previously tested kit; no production baseline exists yet.

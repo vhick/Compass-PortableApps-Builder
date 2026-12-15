@@ -1,0 +1,55 @@
+# Source audit — December 15, 2026
+
+## Evidence and scope
+
+Upstream repository: https://github.com/Compass-Browser/Compass
+Stable release identified from GitHub's latest link: https://github.com/Compass-Browser/Compass/releases/tag/v20261201.2033. Newer observed v20261213.2001 and v20261213.1913 are prereleases. Windows support is described as beta in upstream README. Stable channel and Windows maturity are not synonymous. The resolver enumerates release pages and compares numeric date/time version components; it excludes prereleases, drafts and ARM64 assets, and fails on ambiguous or changed version schemes. x64 is the selected first target; ARM64 is out of scope.
+
+Stable mini-installer asset: `CompassSetup-20261201.2033.exe` (GitHub lists roughly 135 MB), SHA-256 `969cc281a8c9318141a9d92826ae1cb75c5a2c14fedf88a3d9e240b61c3cc8ac`, published asset list: https://github.com/Compass-Browser/Compass/releases/expanded_assets/v20261201.2033. The GUI `CompassInstaller` is not used. The actual installer bytes and full source checkout were not available for execution in the authoring environment. No binary extraction or upstream Authenticode validation was performed here. The CI checks asset digest and size from authenticated GitHub API metadata, not the upstream Ed25519 feed or a verified publisher certificate. It records the exact upstream commit at runtime (no guessed SHA). Trust rests on the upstream GitHub release identity and checksum; a compromised upstream account remains a supply-chain risk.
+
+| Location | Finding / implication | Evidence status |
+|---|---|---|
+| ARCHITECTURE.md | Chromium fork, C++ Views and TypeScript/Lit WebUI, profile-contained sidebar/spaces | upstream documentation inspected |
+| config/chromium_version at stable tag | Chromium 159.0.8154.34 | exact stable file inspected |
+| docs/building.md, tools/compass | GN/Ninja or Siso, depot_tools, Chromium DEPS, Python, Windows VS C++/MFC/ATL and pinned SDK; 150 GB minimum disk per docs | docs inspected; no full checkout |
+| browser/sidebar/ | Sidebar persistence in profile JSON | architecture docs inspected |
+| browser/updates/start_updater.cc | compile-time ENABLE_WIN_UPDATER conditional invokes StartWinUpdater | exact stable source inspected |
+| browser/updates/win_updater.cc | timer-based feed download and execution of installer, no runtime disable found | exact stable source inspected |
+| config/args/release.gn | compass_enable_win_updater = true | exact stable file inspected |
+| browser/updates/BUILD.gn | win_updater source only compiled when flag enabled | main source inspected |
+| docs/design/updates.md | conventional per-user install at %LOCALAPPDATA%\Compass; installed version monitored via registry; installer can leave new_compass.exe and version folder | docs inspected |
+| Chromium user-data-dir documentation | supported Windows --user-data-dir redirection, normal cache below user data | Chromium docs inspected |
+| mini-installer / Chromium installer archive | nested 7z resources, typically chrome.packed.7z / chrome.7z; versioned payload expected | Chromium source/docs inspected; actual Compass asset layout untested |
+| compass.exe / chrome.exe | discovery restricted to x64 PE, adjacent descendant browser DLL and icudtl.dat | source docs + adapter; actual archive untested |
+| child processes | Chromium browser/renderer/GPU/network/crash handling; same executable family or app directory processes | architecture inference; WMI scoped checks, runtime untested |
+| registry, services, startup, shell, app-owned temp, OS integrations | conventional installer proven to affect host; other browser runtime traces not exhaustively audited | manual Process Monitor and registry comparison required |
+| LICENSE | BSD-3-Clause, preserve actual upstream license and Chromium bundled notices | upstream repo inspected; full redistribution/trademark review pending |
+
+URLs:
+- https://github.com/Compass-Browser/Compass/blob/main/ARCHITECTURE.md
+- https://github.com/Compass-Browser/Compass/blob/main/docs/building.md
+- https://github.com/Compass-Browser/Compass/blob/main/docs/design/updates.md
+- https://raw.githubusercontent.com/Compass-Browser/Compass/v20261201.2033/browser/updates/win_updater.cc
+- https://raw.githubusercontent.com/Compass-Browser/Compass/v20261201.2033/browser/updates/start_updater.cc
+- https://raw.githubusercontent.com/Compass-Browser/Compass/v20261201.2033/config/args/release.gn
+- https://raw.githubusercontent.com/Compass-Browser/Compass/v20261201.2033/config/chromium_version
+- https://github.com/chromium/chromium/blob/main/docs/user_data_dir.md
+- https://chromium.googlesource.com/chromium/chromium/+/HEAD/chrome/tools/build/win/create_installer_archive.py
+- https://security.googleblog.com/2024/07/improving-security-of-chrome-cookies-on.html
+- https://github.com/Bush2021/chrome_plus — explicitly excluded: version.dll injection, primary target Google Chrome, GPL-3.0.
+
+## Shared actions
+
+Package Builder v1.1.1: `8bb85bdd4c9f6a75920d626b99a67d77539b509a`, verified via release link and action.yml. Inputs used: source-dir, output-dir, engine, running-exe, timeout-seconds, package-revision. Supported output fields installer-file, installer-sha256, custom-installer-file, custom-installer-sha256, official-installer-file, official-installer-sha256, app-id, app-version. The actual script emits installer JSON and sha256 sidecars; each engine is invoked separately for partial output retention. Official 3.9.26.0 source manifest and critical file hashes are checked by the central action. Custom engine may install NSIS with Chocolatey when missing. No bundled toolchain copy in this kit. Official generator accepts dot suffix and a restricted DisplayVersion charset; the date version and revision are space-separated without parentheses. Shared validators are evidence of syntactic compatibility only, not Platform acceptance.
+- https://github.com/vhick/Portable-Package-Builder/releases/tag/v1.1.1
+- https://github.com/vhick/Portable-Package-Builder/commit/8bb85bdd4c9f6a75920d626b99a67d77539b509a
+- https://raw.githubusercontent.com/vhick/Portable-Package-Builder/v1.1.1/action.yml
+- https://raw.githubusercontent.com/vhick/Portable-Package-Builder/8bb85bdd4c9f6a75920d626b99a67d77539b509a/scripts/build-official.ps1
+- https://raw.githubusercontent.com/vhick/Portable-Package-Builder/8bb85bdd4c9f6a75920d626b99a67d77539b509a/scripts/generate-official-config.py
+
+Publisher v1.1.1: `cb64f86ac2d8c67506db5832de07f9ff58cbeaeb`, verified via release and action.yml. Inputs used: files, tag, release-title, tag-prefix, keep-releases, prune, dry-run. It generates SHA256SUMS.txt, uses draft-then-verified-publication, and skips exact duplicate releases / rejects collisions. It publishes only ZIP and PAF assets, so build-record.json is embedded inside the ZIP, and separate installer provenance JSON remains in test artifacts/logs. Installer-only releases lack the ZIP record; keep the original full ZIP and build logs for provenance. Both tags rechecked against pins at workflow runtime. v1.1.0 packager and v1.0.1 publisher are previous released versions, not automatically adopted or locally validated for Compass.
+- https://github.com/vhick/portable-release-publisher/releases/tag/v1.1.1
+- https://github.com/vhick/portable-release-publisher/commit/cb64f86ac2d8c67506db5832de07f9ff58cbeaeb
+- https://raw.githubusercontent.com/vhick/portable-release-publisher/v1.1.1/action.yml
+
+PortableApps specification: https://portableapps.com/development/portableapps.com_format (indexed version 3.9, March 2, 2026). Updater matching by AppID: https://portableapps.com/node/57564. Direct current application directory and Platform source inspection were unavailable (robots restrictions / no matching indexed Compass package found). Official status **unverifiable**, not confirmed absent. Independent .vl identity is provisional until clean Platform tests; do not alter silently after production adoption. No global updater change.

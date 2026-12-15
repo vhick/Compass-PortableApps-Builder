@@ -1,0 +1,13 @@
+# Validation evidence for b1r1
+
+Authoring environment: Linux container. No Windows runner, browser binaries, C# compiler, PowerShell, 7-Zip or PortableApps Platform available locally. Actual Windows compilation, extraction, browser execution, installer generation, installation, upgrade, updater isolation and publication have **not** been performed. CI scripts implement test gates; they are not evidence of a passed Windows run. This is a runnable development candidate, not a finished production-safe portable browser.
+
+Local checks executed:
+- Python source compiled successfully (`python -m py_compile scripts/build.py`).
+- Both YAML workflows parsed using PyYAML BaseLoader. This is syntax validation only, not an actual GitHub Actions execution.
+- 15 standard-library unittest regression tests passed; synthetic PE headers are test fixtures generated at runtime, never included as executables. See `local-test-results.txt`.
+- Shared action tags, full commit IDs, action definitions and packaging scripts inspected via public GitHub sources; official 3.9.26 baseline confirmed by release notes and build-official.ps1. Actual shared action execution not tested here.
+
+Known-good Compass builds: **none yet**. Do not label b1r1 a successful runtime baseline. The generated build-record.json includes exact upstream release, commit, engine, asset digest, builder source fingerprint, 7-Zip binary hash, compiler hash/version, launcher hash, runner, smoke results and file manifest. Retain the first successful artifact and its matching logs in your own secure storage, because Actions retention is five days.
+
+Known limitations: current upstream updater prevents production use; static shared suffix validation is not actual Platform validation; source-based updater-disabled alternative requires much larger Chromium build resources and is not implemented here; test resolver guards are not network isolation; application-owned external writes beyond known roots are not proven absent; cross-drive and upgrade tests are manual; credential portability restricted; no automatic broad TraceGuard harvesting; no fully reproducible byte-for-byte launcher build guarantee; no automatic cache across independent test runs; no verified current Platform catalog/source; no public redistribution review of actual binary dependencies. Future compatible release versions and archive paths are resolved within documented supported patterns, not arbitrarily different architectures or toolchain changes. Manual builds avoid scheduled consumption. Duplicate production tags are rejected before binary retrieval, installer-only rebuild avoids re-extraction/recompilation, repeated test builds still download the asset.
