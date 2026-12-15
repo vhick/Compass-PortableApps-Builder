@@ -69,7 +69,7 @@ jobs:
           output-dir: work/installers/custom
           engine: custom-nsis
           running-exe: ${{ steps.zip.outputs.running_exe }}
-          package-revision: b1r1
+          package-revision: b1r2
           timeout-seconds: '1800'
       - name: Verify and retain custom-nsis output
         if: ${{ !cancelled() && steps.custom.outcome == 'success' }}
@@ -84,7 +84,7 @@ jobs:
           output-dir: work/installers/official
           engine: official
           running-exe: ${{ steps.zip.outputs.running_exe }}
-          package-revision: b1r1
+          package-revision: b1r2
           timeout-seconds: '1800'
       - name: Verify and retain official output
         if: ${{ !cancelled() && steps.official.outcome == 'success' }}

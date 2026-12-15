@@ -1,6 +1,31 @@
+param([switch]$PreflightOnly)
 $ErrorActionPreference='Stop'
-Set-Location (Split-Path $PSScriptRoot -Parent)
-$stage=Join-Path $PWD 'work/CompassPortable.vl'
+$repo=(Resolve-Path -LiteralPath (Split-Path $PSScriptRoot -Parent)).ProviderPath
+Set-Location -LiteralPath $repo
+# Windows Framework csc must receive a fully resolved native file path, not launcher/Launcher.cs.
+$sourceCandidate=Join-Path $repo 'launcher\Launcher.cs'
+if(!(Test-Path -LiteralPath $sourceCandidate -PathType Leaf)){throw "LAUNCHER_SOURCE_MISSING: $sourceCandidate. Extract and commit the complete builder kit."}
+$source=(Resolve-Path -LiteralPath $sourceCandidate).ProviderPath
+$csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if(!(Test-Path -LiteralPath $csc -PathType Leaf)){throw '.NET Framework 4.x C# compiler missing'}
+$csc=(Resolve-Path -LiteralPath $csc).ProviderPath
+Write-Host "Launcher source: $source"
+Write-Host "C# compiler: $csc"
+$commonArgs=@('/nologo','/target:winexe','/platform:x64','/optimize+','/r:System.Management.dll','/r:System.Windows.Forms.dll')
+if($PreflightOnly){
+  # Compile the actual source before acquiring a large upstream payload. No browser execution.
+  $temp=Join-Path ([IO.Path]::GetTempPath()) ('CompassCompileCheck-'+[Guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $temp | Out-Null
+  try {
+    $probe=Join-Path $temp 'CompassPortable.exe'
+    $probeArgs=$commonArgs+@("/out:$probe",$source)
+    & $csc @probeArgs
+    if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $probe -PathType Leaf)){throw 'LAUNCHER_PREFLIGHT_COMPILE_FAILED'}
+    Write-Host 'Launcher source compile preflight passed.'
+  } finally {Remove-Item -LiteralPath $temp -Recurse -Force}
+  return
+}
+$stage=Join-Path $repo 'work\CompassPortable.vl' 
 $r=Get-Content work/record.json -Raw | ConvertFrom-Json
 $exe=Join-Path $stage $r.exe
 $info=Join-Path $stage 'App/AppInfo'
@@ -14,11 +39,10 @@ try {
     try{$g.Clear([Drawing.Color]::Transparent);$g.DrawIcon($icon,[Drawing.Rectangle]::new(0,0,$size,$size));$bmp.Save((Join-Path $info "appicon_$size.png"),[Drawing.Imaging.ImageFormat]::Png)}finally{$g.Dispose();$bmp.Dispose()}
   }
 }finally{$icon.Dispose()}
-$csc=Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
-if(!(Test-Path $csc)){throw '.NET Framework 4.x C# compiler missing'}
 $launcher=Join-Path $stage 'CompassPortable.exe';$ico=Join-Path $info 'appicon.ico'
-& $csc /nologo /target:winexe /platform:x64 /optimize+ /r:System.Management.dll /r:System.Windows.Forms.dll "/win32icon:$ico" "/out:$launcher" launcher/Launcher.cs
-if($LASTEXITCODE -ne 0 -or !(Test-Path $launcher)){throw 'Launcher compilation failed'}
+$compileArgs=$commonArgs+@("/win32icon:$ico","/out:$launcher",$source)
+& $csc @compileArgs
+if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $launcher -PathType Leaf)){throw 'LAUNCHER_FINAL_COMPILE_FAILED'}
 $sigBrowser=Get-AuthenticodeSignature -FilePath $exe
 $sigSetup=Get-AuthenticodeSignature -FilePath (Join-Path (Join-Path $PWD 'work') $r.asset)
 if($sigBrowser.Status -eq 'HashMismatch' -or $sigSetup.Status -eq 'HashMismatch'){throw 'Upstream Authenticode hash mismatch'}

@@ -10,6 +10,7 @@
 | INSTALLER_LAYOUT_CHANGED / BROWSER_LAYOUT_AMBIGUOUS | Review archive listing and executable layout; do not run setup as workaround. |
 | UPDATER_LAYOUT_CHANGED / UPDATER_SOURCE_CHANGED | New updater source shape requires audit. |
 | SHARED_TAG_MOVED | A v1.1.1 tag no longer matches verified commit. Check repository; do not silently repin. |
+| CS1504 / LAUNCHER_SOURCE_MISSING / LAUNCHER_PREFLIGHT_COMPILE_FAILED | Confirm the full kit is committed, including launcher/Launcher.cs. b1r2 resolves the native absolute source path and precompiles before acquisition. Read the compiler output; do not bypass the step. |
 | Missing 7-Zip, Python or C# compiler | Runner environment changed. Review trusted runner tooling and provision reviewed version; don't install random SDKs. |
 | Smoke timed out / profile initialization missing | Download logs. Headless mode may behave differently in this fork; don't disable sandbox or skip mandatory checks. |
 | Known host browser directory changed | Review Procmon logs in disposable VM. Do not harvest or delete host profile. |

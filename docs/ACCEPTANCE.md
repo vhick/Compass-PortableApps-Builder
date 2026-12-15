@@ -1,9 +1,10 @@
-# Windows acceptance checklist — disposable VM only for b1r1
+# Windows acceptance checklist — disposable VM only for b1r2
 
 The first full build uses `publish=false`; choose `both` to validate the two shared engines. A successful build is not production acceptance. Keep screenshots and a test log with the exact upstream tag, commit, binary SHA, builder revision, build_id, compiler, runner and Platform version.
 
 ## Automated checks in CI
 - [ ] Both shared tags resolve to the pinned immutable commits.
+- [ ] Actual C# source-only preflight compiled before browser download.
 - [ ] Stable Windows x64 release and SHA-256 verified.
 - [ ] Archive extraction safe and browser PE, DLL and resources discovered.
 - [ ] Actual C# launcher compilation and original icon extraction.
@@ -16,7 +17,7 @@ The first full build uses `publish=false`; choose `both` to validate the two sha
 
 ## Manual tests not provided by headless CI
 1. With the VM disconnected, start the launcher from a fresh extracted package. It must warn and use the portable profile. Try with network active: interactive launch must refuse. Do not use the internal browser EXE.
-2. Verify `chrome://version` paths, spaces, pinned tabs, sidebar folders, settings, bookmark persistence, local HTML, and restart. Inspect App before/after for user state. Test normal close, background process exit, concurrent same-folder launch refusal, crash of launcher with browser still running (must refuse new launch), abnormal browser termination and reopen.
+2. Verify `chrome://version` paths and command line (`--no-default-browser-check`, `--disable-breakpad`); presence is not proof of crash-reporting behavior. Verify spaces, pinned tabs, sidebar folders, settings, bookmark persistence, local HTML, and restart. Inspect App before/after for user state. Test normal close, background process exit, concurrent same-folder launch refusal, crash of launcher with browser still running (must refuse new launch), abnormal browser termination and reopen.
 3. On a fresh VM, use Procmon filtered by package executable path plus child process tree and capture registry/filesystem writes before launch, during and after shutdown. Review `%LOCALAPPDATA%`, `%APPDATA%`, `%PROGRAMDATA%`, temp, registry, scheduled tasks and services. Compare with a baseline VM and pre-existing host Compass test profile. Never delete unrelated files. No production approval if unexplained application-owned writes appear. OS-managed logs and Windows security traces must be retained.
 4. Move the closed folder to a different drive letter and path containing spaces. Verify settings and empty directories. Do not claim cross-machine credentials work. With throwaway data, force an upgrade to a newer verified version when available, confirm checkpoint contains all files and nested empty directories, and verify a lower version is rejected. Interrupt a checkpoint in a disposable VM and confirm no source data deletion and safe refusal/retry.
 5. Test both installer engines independently: clean install into `PortableApps/CompassPortable.vl`, reinstall, then upgrade with previous independently built package. Seed nonempty and nested empty directories in Data; compare hashes and directory lists. Confirm obsolete App version files replaced without touching Data. Test running-app refusal and install cancellation. If a second upstream version is unavailable, reinstall test only; upgrade remains unverified. Check both output identities and installer provenance. Installer signatures may be absent, unlike some upstream binaries.

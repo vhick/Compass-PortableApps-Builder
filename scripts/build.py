@@ -28,7 +28,7 @@ def write_json(p, data):
 
 def request(url, destination=None, api=False):
     require(url.startswith(('https://api.github.com/','https://raw.githubusercontent.com/','https://github.com/')), 'Unapproved download origin')
-    headers={'User-Agent':'Compass-PortableApps-Builder-b1r1','Accept':'application/vnd.github+json' if api else '*/*'}
+    headers={'User-Agent':'Compass-PortableApps-Builder-b1r2','Accept':'application/vnd.github+json' if api else '*/*'}
     if api and os.environ.get('GH_TOKEN'): headers['Authorization']='Bearer '+os.environ['GH_TOKEN']
     for i in range(3):
         try:

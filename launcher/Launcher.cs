@@ -95,7 +95,7 @@ internal static class Launcher {
                 Check(!BrowserRunning(exe),"Close the browser from this portable folder before launching again.");
                 TreeSafe(data); Checkpoint(info[0]); Directory.CreateDirectory(profile);
                 string tmp=Path.Combine(data,"Runtime");Directory.CreateDirectory(tmp);
-                var flags=new List<string>{"--user-data-dir="+profile,"--disk-cache-dir="+Path.Combine(profile,"PortableCache"),"--no-first-run","--no-default-browser-check","--disable-background-mode"};
+                var flags=new List<string>{"--user-data-dir="+profile,"--disk-cache-dir="+Path.Combine(profile,"PortableCache"),"--no-first-run","--no-default-browser-check","--disable-breakpad","--disable-background-mode"};
                 // Diagnostic guard only, NOT a network sandbox or production updater isolation.
                 if(test||smoke) {flags.Add("--no-proxy-server");flags.Add("--host-resolver-rules=MAP * ~NOTFOUND");}
                 if(smoke) flags.AddRange(new[]{"--headless","--dump-dom","about:blank"});

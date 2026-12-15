@@ -1,3 +1,6 @@
+test_absolute_native_compiler_source (test_builder.LauncherRegressionTests.test_absolute_native_compiler_source) ... ok
+test_browser_launch_flags (test_builder.LauncherRegressionTests.test_browser_launch_flags) ... ok
+test_compiler_preflight_before_download (test_builder.LauncherRegressionTests.test_compiler_preflight_before_download) ... ok
 test_ambiguous_asset (test_builder.ResolverTests.test_ambiguous_asset) ... ok
 test_archive_path_guard (test_builder.ResolverTests.test_archive_path_guard) ... ok
 test_arm_excluded (test_builder.ResolverTests.test_arm_excluded) ... ok
@@ -15,6 +18,6 @@ test_user_data_rejected (test_builder.ZipTests.test_user_data_rejected) ... ok
 test_zip_validation (test_builder.ZipTests.test_zip_validation) ... ok
 
 ----------------------------------------------------------------------
-Ran 15 tests in 0.008s
+Ran 18 tests in 0.009s
 
 OK

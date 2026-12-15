@@ -2,9 +2,18 @@
   "upstream": "Compass-Browser/Compass",
   "mode": "PORTABLEAPPS",
   "app_id": "CompassPortable.vl",
-  "revision": "b1r1",
-  "package_revision": 1,
+  "revision": "b1r2",
+  "package_revision": 2,
   "architecture": "x64",
-  "packager": {"repo":"vhick/Portable-Package-Builder","tag":"v1.1.1","commit":"8bb85bdd4c9f6a75920d626b99a67d77539b509a","official_source":"3.9.26"},
-  "publisher": {"repo":"vhick/portable-release-publisher","tag":"v1.1.1","commit":"cb64f86ac2d8c67506db5832de07f9ff58cbeaeb"}
+  "packager": {
+    "repo": "vhick/Portable-Package-Builder",
+    "tag": "v1.1.1",
+    "commit": "8bb85bdd4c9f6a75920d626b99a67d77539b509a",
+    "official_source": "3.9.26"
+  },
+  "publisher": {
+    "repo": "vhick/portable-release-publisher",
+    "tag": "v1.1.1",
+    "commit": "cb64f86ac2d8c67506db5832de07f9ff58cbeaeb"
+  }
 }
