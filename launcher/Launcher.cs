@@ -92,12 +92,14 @@ internal static class Launcher {
             using(var guard=new FileStream(lockPath,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)) {
                 Check(!BrowserRunning(exe),"Close the browser from this portable folder before launching again.");
                 TreeSafe(data);
-                // Acknowledge once per upstream version and this builder revision.
+                // Reuse the same acknowledgement for the same upstream version and mitigation.
                 if(test&&!smoke) {
                     string consent=Path.Combine(data,"online-test-b1r3-"+info[0]+".accepted");
+                    // Keep b1r3 acknowledgement filename: mitigation and risk are unchanged.
                     Safe(consent);
-                    if(!File.Exists(consent)) {
-                        if(MessageBox.Show("Experimental portable browser. Compass's built-in installer updater is still enabled. This launcher attempts to block its update feed only for this browser; isolation is NOT proven. Use a disposable profile, no real credentials, and a direct network (no required proxy). An installer could still run if the guard fails. Continue testing?","Compass Portable (VL) - Test",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return 2;
+                    if(File.Exists(consent)) Check(File.ReadAllText(consent)=="Experimental online test accepted\n","Invalid test acknowledgement; close Compass and review Data.");
+                    else {
+                        if(MessageBox.Show("Private validation candidate. The built-in installer updater is still enabled; the feed restriction is not guaranteed. Use a disposable profile, no real credentials and a direct connection. Continue testing?","Compass Portable (VL) - Test",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return 2;
                         using(var marker=new FileStream(consent,FileMode.CreateNew,FileAccess.Write,FileShare.None)) { byte[] accepted=Encoding.ASCII.GetBytes("Experimental online test accepted\n");marker.Write(accepted,0,accepted.Length);marker.Flush(true); }
                     }
                 }

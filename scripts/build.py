@@ -170,16 +170,13 @@ def stage():
     require(os.name=='nt','Windows required'); require(not WORK.exists() and not DIST.exists(),'Use a clean checkout; work/dist already exist')
     WORK.mkdir(); DIST.mkdir(); verify_shared(); r=resolve()
     if os.environ.get('REQUEST_PUBLISH')=='true':
-        require(r['updater_mode']=='source-disabled','PRODUCTION_BLOCKED: source updater enabled; run with publish=false for experimental tests')
-        repo=os.environ['GITHUB_REPOSITORY']; engine=os.environ['REQUEST_ENGINE']; tag=f"portable-v{r['version']}-{r['revision']}-portableapps-{engine}"
-        existing=subprocess.run(['gh','release','view',tag,'--repo',repo],capture_output=True,text=True,timeout=60)
-        if existing.returncode==0: raise RuntimeError('RELEASE_ALREADY_EXISTS: no rebuild or overwrite; use installer-only or increment revision after review')
-        require('not found' in existing.stderr.lower() or 'http 404' in existing.stderr.lower(),'Release lookup failed; refusing duplicate risk')
+        plan=release_plan(r,os.environ['REQUEST_ENGINE'])
+        check_release_absent(plan['tag'])
     exe=extract_payload(r)
     info=STAGE/'App/AppInfo'; source=STAGE/'Other/Source'; (info/'Launcher').mkdir(parents=True); source.mkdir(parents=True); (STAGE/'App/DefaultData').mkdir(); (STAGE/'Data').mkdir()
     (source/'Compass-LICENSE.txt').write_bytes(raw(r['commit'],'LICENSE'))
     shutil.copy2(ROOT/'NOTICE.md',source/'NOTICE.md'); shutil.copy2(ROOT/'launcher/Launcher.cs',source/'Launcher.cs'); shutil.copy2(ROOT/'docs/PORTABILITY.md',source/'PORTABILITY.md')
-    display=f"{r['version']} {C['revision']}" + (' Test' if r['updater_mode']=='online-test' else '')
+    display=f"{r['version']} {C['revision']}" + (' RC' if r['updater_mode']=='online-test' else '')
     (info/'appinfo.ini').write_text(f'''[Format]\nType=PortableApps.comFormat\nVersion=3.9\n\n[Details]\nName=Compass Portable (VL)\nAppID={C['app_id']}\nPublisher=Compass Authors and independent VL packaging\nHomepage=github.com/Compass-Browser/Compass\nCategory=Internet\nDescription=Chromium-based browser with Arc-style spaces and sidebar\nLanguage=Multilingual\n\n[License]\nShareable=true\nOpenSource=true\nFreeware=true\nCommercialUse=true\n\n[Version]\nPackageVersion={r['package_version']}\nDisplayVersion={display}\n\n[Control]\nIcons=1\nStart=CompassPortable.exe\n''',encoding='utf-8')
     (info/'Launcher/CompassPortable.ini').write_text('[Launch]\nProgramExecutable=Compass\\'+exe.name+'\nWaitForProgram=true\n; Compiled custom launcher implements profile and checkpoint management.\n',encoding='utf-8')
     (source/'installer.ini').write_text('[CheckRunning]\nCloseEXE='+exe.name+'\nCloseName=Compass Portable (VL)\n[MainDirectories]\nRemoveAppDirectory=true\nRemoveOtherDirectory=true\n',encoding='ascii')
@@ -187,7 +184,7 @@ def stage():
     repository=os.environ.get('GITHUB_REPOSITORY',''); require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repository),'GITHUB_REPOSITORY missing')
     custom=ROOT/'help.html'; helpfile=STAGE/'help.html'
     if custom.is_file(): shutil.copy2(custom,helpfile)
-    else: helpfile.write_text(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Compass Portable (VL)</title></head><body><h1>Compass Portable (VL)</h1><p>Independent package, {html.escape(display)}. Start CompassPortable.exe, not the internal browser. Data/Profile holds your browser profile. Back up Data while closed.</p><p>Experimental online test when the upstream updater is enabled; the browser-only update-feed DNS rule is not verified isolation. Direct connections only; do not use on networks requiring a proxy. No VM or adapter changes required. Never use real credentials in test builds; do not use as your daily browser. Do not set the browser as default or import another installed profile.</p><p>Updates: <a href="https://github.com/{repository}/releases">independent releases</a>. <a href="https://github.com/Compass-Browser/Compass/issues">Upstream support</a>.</p></body></html>',encoding='utf-8')
+    else: helpfile.write_text(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Compass Portable (VL)</title></head><body><h1>Compass Portable (VL)</h1><p>Independent package, {html.escape(display)}. Start CompassPortable.exe, not the internal browser. Data/Profile holds your browser profile. Back up Data while closed.</p><p>Private validation candidate when the upstream updater is enabled; the browser-only update-feed DNS rule is not verified isolation. Direct connections only; do not use on networks requiring a proxy. No VM or adapter changes required. Never use real credentials in test builds; do not use as your daily browser. Do not set the browser as default or import another installed profile.</p><p>Check upstream security releases regularly; stop using this candidate if a security update is available until a reviewed package is built. Updates: <a href="https://github.com/{repository}/releases">independent releases</a>. <a href="https://github.com/Compass-Browser/Compass/issues">Upstream support</a>.</p></body></html>',encoding='utf-8')
     require(re.search(r'<body\b',helpfile.read_text(encoding='utf-8-sig'),re.I),'OFFICIAL_HELP_INVALID')
     write_json(WORK/'record.json',r)
     print(f'Staged browser: {exe}')
@@ -242,13 +239,22 @@ def verify_zip(p, destination=None):
         if destination: z.extractall(destination)
     return r
 
+def published_checksum(text, filename):
+    # Shared publisher v1.1.1 uses one space, older local checksums use two.
+    matches=[]
+    for line in text.splitlines():
+        m=re.fullmatch(r'([0-9a-f]{64})[ \t]+(.+)',line)
+        if m and m[2]==filename: matches.append(m[1])
+    require(len(matches)==1,'ZIP checksum missing/ambiguous')
+    return matches[0]
+
 def reuse():
     verify_shared(); require(not WORK.exists(),'Work exists'); WORK.mkdir(); DIST.mkdir(exist_ok=True)
     candidates=list(DIST.glob('*.zip')); require(len(candidates)==1,'Expected exactly one previously validated PortableApps ZIP')
     p=candidates[0]; side=DIST/(p.name+'.sha256')
     if not side.exists() and (DIST/'SHA256SUMS.txt').is_file():
-        matches=[line for line in (DIST/'SHA256SUMS.txt').read_text().splitlines() if line.endswith('  '+p.name)]
-        require(len(matches)==1,'ZIP checksum missing/ambiguous'); side.write_text(matches[0]+'\n',encoding='ascii')
+        matches=published_checksum((DIST/'SHA256SUMS.txt').read_text(),p.name)
+        side.write_text(matches+'  '+p.name+'\n',encoding='ascii')
     require(side.is_file() and side.read_text().split()[0]==digest(p),'ZIP checksum missing/mismatch')
     r=verify_zip(p,WORK); external=DIST/'build-record.json'
     if external.exists(): require(json.loads(external.read_text())==r,'External build record mismatch')
@@ -261,13 +267,38 @@ def reuse():
     p.replace(WORK/p.name); side.replace(WORK/side.name)
     if (DIST/'SHA256SUMS.txt').exists(): (DIST/'SHA256SUMS.txt').replace(WORK/'SHA256SUMS.txt')
 
-def publish_gate(engine, rebuild=False):
-    r=json.loads((DIST/'build-record.json').read_text()); require(r['updater_mode']=='source-disabled','PRODUCTION_BLOCKED: upstream custom updater enabled; test artifacts only')
-    a=ROOT/'production-acceptance.json'; require(a.is_file(),'PRODUCTION_BLOCKED: exact-build acceptance record required')
-    v=json.loads(a.read_text()); require(v.get('build_id')==r['build_id'] and all(v.get(k) is True for k in ('updater_isolation','platform_identity','both_installer_upgrades','runtime_portability','redistribution_review','rollback_review')),'PRODUCTION_BLOCKED: manual acceptance is incomplete or for different inputs')
+def release_plan(r, engine, rebuild=False):
     require(engine in ('custom-nsis','official','both'),'Invalid engine')
-    tag=f"portable-v{r['version']}-{r['revision']}-portableapps-{engine}" + ("-installer-only" if rebuild else "")
-    with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as f: f.write(f'tag={tag}\n')
+    require(r['updater_mode'] in ('online-test','source-disabled'),'Unknown updater mode')
+    suffix=f"v{r['version']}-{r['revision']}-portableapps-{engine}" + ("-installer-only" if rebuild else "")
+    if r['updater_mode']=='online-test':
+        # Private validation releases are not production approvals. Never change visibility.
+        repo=os.environ.get('GITHUB_REPOSITORY','')
+        require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repo),'GITHUB_REPOSITORY missing')
+        require(api('repos/'+repo).get('private') is True,'PRIVATE_RC_REQUIRED: updater-enabled validation releases require a private repository; use publish=false for artifacts')
+        require(os.environ.get('REQUEST_PRUNE','false').lower()=='false','RC_PRUNE_BLOCKED: pruning is disabled for private validation releases')
+        return {'tag':'portable-rc-'+suffix,'prefix':'portable-rc-','title':'PRIVATE VALIDATION ONLY - '+suffix,'prune':'false'}
+    return {'tag':'portable-'+suffix,'prefix':'portable-v','title':'Compass Portable (VL) - '+suffix,'prune':os.environ.get('REQUEST_PRUNE','false').lower()}
+
+def check_release_absent(tag):
+    repo=os.environ['GITHUB_REPOSITORY']
+    existing=subprocess.run(['gh','release','view',tag,'--repo',repo],capture_output=True,text=True,timeout=60)
+    if existing.returncode==0: raise RuntimeError('RELEASE_ALREADY_EXISTS: no overwrite; use publish=false for another test build or review a new revision')
+    require('not found' in existing.stderr.lower() or 'http 404' in existing.stderr.lower(),'Release lookup failed; refusing duplicate risk')
+
+def publish_gate(engine, rebuild=False):
+    r=json.loads((DIST/'build-record.json').read_text())
+    complete_record=json.loads((DIST/'output-set.json').read_text())
+    require(complete_record.get('complete') is True and complete_record.get('engine')==engine and complete_record.get('build_id')==r['build_id'],'Incomplete or mismatched output set')
+    plan=release_plan(r,engine,rebuild)
+    if r['updater_mode']=='source-disabled':
+        a=ROOT/'production-acceptance.json'; require(a.is_file(),'PRODUCTION_BLOCKED: exact-build acceptance record required')
+        v=json.loads(a.read_text()); require(v.get('build_id')==r['build_id'] and all(v.get(k) is True for k in ('updater_isolation','platform_identity','both_installer_upgrades','runtime_portability','redistribution_review','rollback_review')),'PRODUCTION_BLOCKED: manual acceptance is incomplete or for different inputs')
+    else:
+        print('PRIVATE VALIDATION ONLY: not production approved; updater isolation unverified.')
+    check_release_absent(plan['tag'])
+    with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as f:
+        for k,v in plan.items(): f.write(f'{k}={v}\n')
 
 def collect(engine, folder):
     r=json.loads((DIST/'build-record.json').read_text()); folder=Path(folder)

@@ -21,7 +21,7 @@ class ResolverTests(unittest.TestCase):
     def test_ambiguous_asset(self):
         r=release('20261201.2033');r['assets'].append({'name':'CompassSetup-20261201.2033-x64.exe'})
         with self.assertRaisesRegex(RuntimeError,'AMBIGUOUS'):b.select_release([r])
-    def test_package_version(self):self.assertEqual(b.package_version('20261201.2033'),'2026.1201.2033.3')
+    def test_package_version(self):self.assertEqual(b.package_version('20261201.2033'),'2026.1201.2033.4')
     def test_invalid_date(self):
         with self.assertRaises(ValueError):b.version('20261301.2033')
     def test_archive_path_guard(self):
@@ -31,8 +31,8 @@ class ResolverTests(unittest.TestCase):
 
 class ZipTests(unittest.TestCase):
     def fixture(self, p, change=False, data=False, wrongroot=False):
-        files={'CompassPortable.exe':fake_pe(),'App/Compass/compass.exe':fake_pe(),'App/AppInfo/appinfo.ini':b'[Details]\nAppID=CompassPortable.vl\n[Control]\nStart=CompassPortable.exe\n[Version]\nPackageVersion=2026.1201.2033.3\n','help.html':b'<!doctype html><html><body>Test</body></html>','App/portable-build.txt':b'20261201.2033\nApp/Compass/compass.exe\nonline-test\n'}
-        r={'app_id':b.C['app_id'],'mode':'PORTABLEAPPS','revision':b.C['revision'],'packager':b.C['packager'],'publisher':b.C['publisher'],'package_version':'2026.1201.2033.3','version':'20261201.2033','smoke':{'passed':True},'exe':'App/Compass/compass.exe','asset_sha256':'a'*64,'commit':'b'*40,'builder_files_sha256':'c'*64,'updater_mode':'online-test','update_feed_host':b.C['update_feed_host'],'7zip_sha256':'d'*64,'toolchain':{'compiler_sha256':'e'*64,'python':'Python test','runner':'test'},'files':{k:hashlib.sha256(v).hexdigest() for k,v in files.items()}}
+        files={'CompassPortable.exe':fake_pe(),'App/Compass/compass.exe':fake_pe(),'App/AppInfo/appinfo.ini':b'[Details]\nAppID=CompassPortable.vl\n[Control]\nStart=CompassPortable.exe\n[Version]\nPackageVersion=2026.1201.2033.4\n','help.html':b'<!doctype html><html><body>Test</body></html>','App/portable-build.txt':b'20261201.2033\nApp/Compass/compass.exe\nonline-test\n'}
+        r={'app_id':b.C['app_id'],'mode':'PORTABLEAPPS','revision':b.C['revision'],'packager':b.C['packager'],'publisher':b.C['publisher'],'package_version':'2026.1201.2033.4','version':'20261201.2033','smoke':{'passed':True},'exe':'App/Compass/compass.exe','asset_sha256':'a'*64,'commit':'b'*40,'builder_files_sha256':'c'*64,'updater_mode':'online-test','update_feed_host':b.C['update_feed_host'],'7zip_sha256':'d'*64,'toolchain':{'compiler_sha256':'e'*64,'python':'Python test','runner':'test'},'files':{k:hashlib.sha256(v).hexdigest() for k,v in files.items()}}
         r['build_id']=b.build_id(r);root='Native/' if wrongroot else b.C['app_id']+'/'
         with zipfile.ZipFile(p,'w') as z:
             for k,v in files.items():z.writestr(root+k,v+b'altered' if change and k=='help.html' else v)
@@ -106,11 +106,55 @@ class OnlineModeTests(unittest.TestCase):
         b.check_update_feed(h,m,u)
         for hh,mm,uu in ((h.replace(b'updates.',b'new.'),m,u),(h,b'',u),(h,m,b'')):
             with self.assertRaisesRegex(RuntimeError,'UPDATER_FEED_CHANGED'): b.check_update_feed(hh,mm,uu)
-    def test_production_gate_still_blocks_online_test(self):
+    def test_private_rc_plan(self):
+        from unittest.mock import patch
+        r={'updater_mode':'online-test','version':'20261201.2033','revision':'b1r4'}
+        with patch.dict(b.os.environ,{'GITHUB_REPOSITORY':'owner/repo','REQUEST_PRUNE':'false'}),patch.object(b,'api',return_value={'private':True}):
+            plan=b.release_plan(r,'both')
+            self.assertEqual(plan['tag'],'portable-rc-v20261201.2033-b1r4-portableapps-both')
+            self.assertEqual(plan['prune'],'false')
+            self.assertTrue(plan['title'].startswith('PRIVATE VALIDATION ONLY'))
+            self.assertTrue(b.release_plan(r,'official',True)['tag'].endswith('-installer-only'))
+    def test_public_or_unknown_visibility_rejected(self):
+        from unittest.mock import patch
+        r={'updater_mode':'online-test','version':'20261201.2033','revision':'b1r4'}
+        with patch.dict(b.os.environ,{'GITHUB_REPOSITORY':'owner/repo','REQUEST_PRUNE':'false'}):
+            for state in ({'private':False},{}, {'private':'true'}):
+                with patch.object(b,'api',return_value=state),self.assertRaisesRegex(RuntimeError,'PRIVATE_RC_REQUIRED'): b.release_plan(r,'custom-nsis')
+    def test_private_rc_prune_refused(self):
+        from unittest.mock import patch
+        r={'updater_mode':'online-test','version':'20261201.2033','revision':'b1r4'}
+        with patch.dict(b.os.environ,{'GITHUB_REPOSITORY':'owner/repo','REQUEST_PRUNE':'true'}),patch.object(b,'api',return_value={'private':True}),self.assertRaisesRegex(RuntimeError,'RC_PRUNE_BLOCKED'): b.release_plan(r,'custom-nsis')
+    def test_production_requires_acceptance(self):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as tmp:
-            target=pathlib.Path(tmp); (target/'build-record.json').write_text(json.dumps({'updater_mode':'online-test'}))
-            with patch.object(b,'DIST',target),self.assertRaisesRegex(RuntimeError,'PRODUCTION_BLOCKED'): b.publish_gate('custom-nsis')
+            target=pathlib.Path(tmp); (target/'build-record.json').write_text(json.dumps({'updater_mode':'source-disabled','version':'20261201.2033','revision':'b1r4','build_id':'fixture'})); (target/'output-set.json').write_text(json.dumps({'complete':True,'engine':'custom-nsis','build_id':'fixture'}))
+            with patch.object(b,'ROOT',target),patch.object(b,'DIST',target),self.assertRaisesRegex(RuntimeError,'PRODUCTION_BLOCKED'): b.publish_gate('custom-nsis')
+    def test_release_gate_rejects_incomplete(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            target=pathlib.Path(tmp); (target/'build-record.json').write_text(json.dumps({'updater_mode':'online-test','build_id':'fixture'})); (target/'output-set.json').write_text(json.dumps({'complete':False}))
+            with patch.object(b,'DIST',target),self.assertRaisesRegex(RuntimeError,'Incomplete'): b.publish_gate('custom-nsis')
+    def test_release_gate_outputs_private_plan(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            target=pathlib.Path(tmp); (target/'build-record.json').write_text(json.dumps({'updater_mode':'online-test','version':'20261201.2033','revision':'b1r4','build_id':'fixture'})); (target/'output-set.json').write_text(json.dumps({'complete':True,'engine':'both','build_id':'fixture'})); out=target/'outputs'
+            with patch.object(b,'DIST',target),patch.dict(b.os.environ,{'GITHUB_REPOSITORY':'owner/repo','REQUEST_PRUNE':'false','GITHUB_OUTPUT':str(out)}),patch.object(b,'api',return_value={'private':True}),patch.object(b,'check_release_absent') as absent:
+                b.publish_gate('both'); absent.assert_called_once_with('portable-rc-v20261201.2033-b1r4-portableapps-both')
+            self.assertIn('prefix=portable-rc-',out.read_text()); self.assertIn('prune=false',out.read_text())
+    def test_published_checksum_formats(self):
+        h='a'*64
+        for sep in (' ','  ','\t'): self.assertEqual(b.published_checksum(h+sep+'file.zip\n','file.zip'),h)
+        for text in ('',h+' other-file.zip',h+' file.zip\n'+h+' file.zip'):
+            with self.assertRaisesRegex(RuntimeError,'missing/ambiguous'): b.published_checksum(text,'file.zip')
+    def test_workflow_publish_uses_validated_plan(self):
+        for f in (P/'.github/workflows').glob('*.yml'):
+            s=f.read_text();self.assertIn('REQUEST_PRUNE: ${{ inputs.prune }}',s);self.assertIn('tag-prefix: ${{ steps.gate.outputs.prefix }}',s);self.assertIn('prune: ${{ steps.gate.outputs.prune }}',s);self.assertEqual(s.count('package-revision: b1r4'),2)
+        self.assertIn('(?:rc-)?',(P/'scripts/retrieve.ps1').read_text())
+    def test_warning_not_suppressed(self):
+        source=(P/'launcher/Launcher.cs').read_text()
+        self.assertNotIn('--test-type',source);self.assertNotIn('--enable-automation',source);self.assertNotIn('--disable-infobars',source)
+        self.assertIn('Keep b1r3 acknowledgement filename',source)
     def test_metadata_mode_mismatch_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=pathlib.Path(tmp)/'test.zip'; ZipTests().fixture(p)

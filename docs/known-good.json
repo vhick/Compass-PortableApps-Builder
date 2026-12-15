@@ -1,6 +1,6 @@
 {
-  "builder_revision": "b1r3",
-  "local_fixture_tests_passed": 23,
+  "builder_revision": "b1r4",
+  "local_fixture_tests_passed": 31,
   "production_status": "blocked-upstream-updater-enabled",
   "windows_runtime_validated": false,
   "platform_identity_validated": false,
@@ -19,6 +19,15 @@
       "custom_nsis": "compiled and validated, actual installation unverified",
       "manual_offline_launch": "user confirmed",
       "production_ready": false
+    },
+    {
+      "revision": "b1r3",
+      "manual_online_launch": "user confirmed with screenshot",
+      "feed_navigation": "ERR_NAME_NOT_RESOLVED user screenshot",
+      "updater_isolation_verified": false,
+      "production_ready": false,
+      "build_log_independently_reviewed": false
     }
-  ]
+  ],
+  "private_validation_publication": "implemented-local-fixtures-only"
 }

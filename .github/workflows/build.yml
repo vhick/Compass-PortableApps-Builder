@@ -8,7 +8,7 @@ on:
         options: [custom-nsis, official, both]
         default: custom-nsis
       publish:
-        description: Publish production release (blocked for updater-enabled upstream builds)
+        description: Publish private validation release (production only with accepted updater-disabled build)
         type: boolean
         default: false
       prune:
@@ -32,6 +32,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       REQUEST_ENGINE: ${{ inputs.installer_engine }}
       REQUEST_PUBLISH: ${{ inputs.publish }}
+      REQUEST_PRUNE: ${{ inputs.prune }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,7 +64,7 @@ jobs:
           output-dir: work/installers/custom
           engine: custom-nsis
           running-exe: ${{ steps.zip.outputs.running_exe }}
-          package-revision: b1r3
+          package-revision: b1r4
           timeout-seconds: '1800'
       - name: Verify and retain custom-nsis output
         if: ${{ !cancelled() && steps.custom.outcome == 'success' }}
@@ -78,7 +79,7 @@ jobs:
           output-dir: work/installers/official
           engine: official
           running-exe: ${{ steps.zip.outputs.running_exe }}
-          package-revision: b1r3
+          package-revision: b1r4
           timeout-seconds: '1800'
       - name: Verify and retain official output
         if: ${{ !cancelled() && steps.official.outcome == 'success' }}
@@ -87,7 +88,7 @@ jobs:
         id: complete
         if: ${{ !cancelled() && steps.zip.outcome == 'success' }}
         run: python scripts/build.py complete --engine $env:REQUEST_ENGINE
-      - name: Production acceptance gate
+      - name: Release acceptance and visibility gate
         id: gate
         if: ${{ success() && inputs.publish && steps.complete.outcome == 'success' }}
         run: python scripts/build.py gate --engine $env:REQUEST_ENGINE
@@ -97,22 +98,22 @@ jobs:
         with:
           files: dist/*.zip;dist/*.paf.exe
           tag: ${{ steps.gate.outputs.tag }}
-          release-title: ${{ steps.gate.outputs.tag }}
-          tag-prefix: portable-
+          release-title: ${{ steps.gate.outputs.title }}
+          tag-prefix: ${{ steps.gate.outputs.prefix }}
           keep-releases: '3'
           prune: 'false'
           dry-run: 'true'
-      - name: Shared production publisher
+      - name: Shared release publisher
         id: publish
         if: ${{ success() && inputs.publish && steps.gate.outcome == 'success' }}
         uses: vhick/portable-release-publisher@cb64f86ac2d8c67506db5832de07f9ff58cbeaeb
         with:
           files: dist/*.zip;dist/*.paf.exe
           tag: ${{ steps.gate.outputs.tag }}
-          release-title: ${{ steps.gate.outputs.tag }}
-          tag-prefix: portable-
+          release-title: ${{ steps.gate.outputs.title }}
+          tag-prefix: ${{ steps.gate.outputs.prefix }}
           keep-releases: '3'
-          prune: ${{ inputs.prune }}
+          prune: ${{ steps.gate.outputs.prune }}
           dry-run: 'false'
       - name: Mark incomplete set (preserve previously validated files)
         if: ${{ always() && steps.zip.outcome == 'success' && steps.complete.outcome != 'success' }}

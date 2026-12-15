@@ -2,8 +2,8 @@
   "upstream": "Compass-Browser/Compass",
   "mode": "PORTABLEAPPS",
   "app_id": "CompassPortable.vl",
-  "revision": "b1r3",
-  "package_revision": 3,
+  "revision": "b1r4",
+  "package_revision": 4,
   "architecture": "x64",
   "packager": {
     "repo": "vhick/Portable-Package-Builder",

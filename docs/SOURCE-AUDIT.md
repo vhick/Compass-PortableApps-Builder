@@ -62,3 +62,8 @@ Exact stable source and current main still enable the custom installer updater. 
 - https://raw.githubusercontent.com/Compass-Browser/Compass/main/browser/updates/win_updater.cc
 - https://raw.githubusercontent.com/chromium/chromium/main/net/dns/mapped_host_resolver.cc
 - https://github.com/chromium/chromium/blob/main/net/docs/proxy.md
+
+## b1r4 source recheck
+- https://github.com/Compass-Browser/Compass/blob/dae362a192bc03134e8e710fb3c9b8f6d7f870b2/browser/updates/win_updater.cc — the exact known build still calls the shared URL loader and invokes the verified installer after download.
+- https://chromium.googlesource.com/chromium/src/+/HEAD/chrome/browser/ui/startup/bad_flags_prompt.cc — host resolver flags are intentionally listed among security warning triggers.
+- https://github.com/vhick/portable-release-publisher/blob/cb64f86ac2d8c67506db5832de07f9ff58cbeaeb/scripts/publish.py — configurable prefix, title, single-space checksum format, draft verification, no prerelease input. b1r4 accepts publisher checksum format and uses isolated `portable-rc-` prefix for private validation. No new shared versions adopted.
