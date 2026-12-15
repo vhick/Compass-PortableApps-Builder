@@ -1,17 +1,24 @@
 {
-  "builder_revision": "b1r2",
-  "known_good_windows_builds": [],
-  "local_fixture_tests_passed": 18,
+  "builder_revision": "b1r3",
+  "local_fixture_tests_passed": 23,
   "production_status": "blocked-upstream-updater-enabled",
   "windows_runtime_validated": false,
   "platform_identity_validated": false,
   "installer_engines_executed": false,
-  "previous_windows_evidence": {
-    "revision": "b1r1",
-    "fixture_tests_passed": 15,
-    "stable_release": "20261201.2033",
-    "upstream_commit": "dae362a192bc03134e8e710fb3c9b8f6d7f870b2",
-    "extraction": "passed",
-    "launcher_compile": "failed CS1504"
-  }
+  "known_good_windows_builds": [
+    {
+      "revision": "b1r2",
+      "release": "20261201.2033",
+      "chromium": "159.0.8154.34",
+      "upstream_commit": "dae362a192bc03134e8e710fb3c9b8f6d7f870b2",
+      "run_id": 49519366789,
+      "artifact_id": 16867643491,
+      "source": "logs_133858388006.zip",
+      "fixture_tests_passed": 18,
+      "headless_smoke": "passed",
+      "custom_nsis": "compiled and validated, actual installation unverified",
+      "manual_offline_launch": "user confirmed",
+      "production_ready": false
+    }
+  ]
 }

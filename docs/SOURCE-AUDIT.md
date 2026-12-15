@@ -53,3 +53,12 @@ Publisher v1.1.1: `cb64f86ac2d8c67506db5832de07f9ff58cbeaeb`, verified via relea
 - https://raw.githubusercontent.com/vhick/portable-release-publisher/v1.1.1/action.yml
 
 PortableApps specification: https://portableapps.com/development/portableapps.com_format (indexed version 3.9, March 2, 2026). Updater matching by AppID: https://portableapps.com/node/57564. Direct current application directory and Platform source inspection were unavailable (robots restrictions / no matching indexed Compass package found). Official status **unverifiable**, not confirmed absent. Independent .vl identity is provisional until clean Platform tests; do not alter silently after production adoption. No global updater change.
+
+## b1r3 update-feed audit (2026-12-15)
+
+Exact stable source and current main still enable the custom installer updater. `browser/updates/update_manifest.h` defines `kUpdateServer` as `https://updates.compassbrowser.org`; `update_manifest.cc` forms channel manifest URLs from this constant; `win_updater.cc` uses the shared URL loader. b1r3 checks these source anchors before building and records hashes. Chromium's mapped host resolver recognizes `^NOTFOUND`. The browser-only targeted diagnostic rule plus direct connections is a mitigation, not proven isolation; production remains blocked. Sources:
+- https://raw.githubusercontent.com/Compass-Browser/Compass/v20261201.2033/browser/updates/update_manifest.h
+- https://raw.githubusercontent.com/Compass-Browser/Compass/v20261201.2033/browser/updates/update_manifest.cc
+- https://raw.githubusercontent.com/Compass-Browser/Compass/main/browser/updates/win_updater.cc
+- https://raw.githubusercontent.com/chromium/chromium/main/net/dns/mapped_host_resolver.cc
+- https://github.com/chromium/chromium/blob/main/net/docs/proxy.md

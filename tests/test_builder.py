@@ -21,7 +21,7 @@ class ResolverTests(unittest.TestCase):
     def test_ambiguous_asset(self):
         r=release('20261201.2033');r['assets'].append({'name':'CompassSetup-20261201.2033-x64.exe'})
         with self.assertRaisesRegex(RuntimeError,'AMBIGUOUS'):b.select_release([r])
-    def test_package_version(self):self.assertEqual(b.package_version('20261201.2033'),'2026.1201.2033.2')
+    def test_package_version(self):self.assertEqual(b.package_version('20261201.2033'),'2026.1201.2033.3')
     def test_invalid_date(self):
         with self.assertRaises(ValueError):b.version('20261301.2033')
     def test_archive_path_guard(self):
@@ -31,8 +31,8 @@ class ResolverTests(unittest.TestCase):
 
 class ZipTests(unittest.TestCase):
     def fixture(self, p, change=False, data=False, wrongroot=False):
-        files={'CompassPortable.exe':fake_pe(),'App/Compass/compass.exe':fake_pe(),'App/AppInfo/appinfo.ini':b'[Details]\nAppID=CompassPortable.vl\n[Control]\nStart=CompassPortable.exe\n[Version]\nPackageVersion=2026.1201.2033.2\n','help.html':b'<!doctype html><html><body>Test</body></html>'}
-        r={'app_id':b.C['app_id'],'mode':'PORTABLEAPPS','revision':b.C['revision'],'packager':b.C['packager'],'publisher':b.C['publisher'],'package_version':'2026.1201.2033.2','version':'20261201.2033','smoke':{'passed':True},'exe':'App/Compass/compass.exe','asset_sha256':'a'*64,'commit':'b'*40,'builder_files_sha256':'c'*64,'updater_mode':'offline-test','7zip_sha256':'d'*64,'toolchain':{'compiler_sha256':'e'*64,'python':'Python test','runner':'test'},'files':{k:hashlib.sha256(v).hexdigest() for k,v in files.items()}}
+        files={'CompassPortable.exe':fake_pe(),'App/Compass/compass.exe':fake_pe(),'App/AppInfo/appinfo.ini':b'[Details]\nAppID=CompassPortable.vl\n[Control]\nStart=CompassPortable.exe\n[Version]\nPackageVersion=2026.1201.2033.3\n','help.html':b'<!doctype html><html><body>Test</body></html>','App/portable-build.txt':b'20261201.2033\nApp/Compass/compass.exe\nonline-test\n'}
+        r={'app_id':b.C['app_id'],'mode':'PORTABLEAPPS','revision':b.C['revision'],'packager':b.C['packager'],'publisher':b.C['publisher'],'package_version':'2026.1201.2033.3','version':'20261201.2033','smoke':{'passed':True},'exe':'App/Compass/compass.exe','asset_sha256':'a'*64,'commit':'b'*40,'builder_files_sha256':'c'*64,'updater_mode':'online-test','update_feed_host':b.C['update_feed_host'],'7zip_sha256':'d'*64,'toolchain':{'compiler_sha256':'e'*64,'python':'Python test','runner':'test'},'files':{k:hashlib.sha256(v).hexdigest() for k,v in files.items()}}
         r['build_id']=b.build_id(r);root='Native/' if wrongroot else b.C['app_id']+'/'
         with zipfile.ZipFile(p,'w') as z:
             for k,v in files.items():z.writestr(root+k,v+b'altered' if change and k=='help.html' else v)
@@ -87,5 +87,39 @@ class LauncherRegressionTests(unittest.TestCase):
             self.assertEqual(flags.count('"'+switch+'"'),1)
         for switch in ('--disable-machine-id','--disable-encryption-win','--disable-encryption','--no-sandbox'):
             self.assertNotIn('"'+switch+'"',flags)
+
+class OnlineModeTests(unittest.TestCase):
+    def test_no_network_adapter_gate(self):
+        source=(P/'launcher/Launcher.cs').read_text()
+        self.assertNotIn('GetIsNetworkAvailable',source)
+        self.assertNotIn('offline-test',source)
+        self.assertIn('online-test-b1r3-',source)
+        self.assertIn('MessageBoxDefaultButton.Button2',source)
+    def test_smoke_and_online_rules_separate(self):
+        source=(P/'launcher/Launcher.cs').read_text()
+        self.assertIn('if(smoke) {flags.Add("--no-proxy-server");flags.Add("--host-resolver-rules=MAP * ^NOTFOUND");}',source)
+        self.assertIn('else if(test) {flags.Add("--no-proxy-server");flags.Add("--host-resolver-rules=MAP "+UpdateFeedHost+" ^NOTFOUND");}',source)
+        self.assertIn('const string UpdateFeedHost = "'+b.C['update_feed_host']+'";',source)
+    def test_feed_change_fails_closed(self):
+        h=b'inline constexpr char kUpdateServer[] = "https://updates.compassbrowser.org";'
+        m=b'ChannelManifestUrl kUpdateServer'; u=b'ChannelManifestUrl( shared_url_loader_factory()'
+        b.check_update_feed(h,m,u)
+        for hh,mm,uu in ((h.replace(b'updates.',b'new.'),m,u),(h,b'',u),(h,m,b'')):
+            with self.assertRaisesRegex(RuntimeError,'UPDATER_FEED_CHANGED'): b.check_update_feed(hh,mm,uu)
+    def test_production_gate_still_blocks_online_test(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            target=pathlib.Path(tmp); (target/'build-record.json').write_text(json.dumps({'updater_mode':'online-test'}))
+            with patch.object(b,'DIST',target),self.assertRaisesRegex(RuntimeError,'PRODUCTION_BLOCKED'): b.publish_gate('custom-nsis')
+    def test_metadata_mode_mismatch_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p=pathlib.Path(tmp)/'test.zip'; ZipTests().fixture(p)
+            q=pathlib.Path(tmp)/'changed.zip'
+            with zipfile.ZipFile(p) as src, zipfile.ZipFile(q,'w') as dst:
+                for i in src.infolist():
+                    raw=src.read(i.filename)
+                    if i.filename.endswith('portable-build.txt'): raw=raw.replace(b'online-test',b'source-disabled')
+                    dst.writestr(i,raw)
+            with self.assertRaisesRegex(RuntimeError,'Launcher metadata mismatch'): b.verify_zip(q)
 
 if __name__=='__main__':unittest.main()

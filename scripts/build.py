@@ -28,7 +28,7 @@ def write_json(p, data):
 
 def request(url, destination=None, api=False):
     require(url.startswith(('https://api.github.com/','https://raw.githubusercontent.com/','https://github.com/')), 'Unapproved download origin')
-    headers={'User-Agent':'Compass-PortableApps-Builder-b1r2','Accept':'application/vnd.github+json' if api else '*/*'}
+    headers={'User-Agent':'Compass-PortableApps-Builder-'+C['revision'],'Accept':'application/vnd.github+json' if api else '*/*'}
     if api and os.environ.get('GH_TOKEN'): headers['Authorization']='Bearer '+os.environ['GH_TOKEN']
     for i in range(3):
         try:
@@ -78,6 +78,11 @@ def select_release(releases):
     _,r,assets=max(good,key=lambda x:x[0]); require(len(assets)==1,'AMBIGUOUS_WINDOWS_ASSET')
     return r,assets[0]
 
+def check_update_feed(header, manifest, updater):
+    # Refuse unreviewed feed or transport changes rather than mapping the wrong host.
+    hosts=re.findall(rb'kUpdateServer\[\]\s*=\s*"https://([A-Za-z0-9.-]+)"\s*;',header)
+    require(hosts==[C['update_feed_host'].encode()] and b'ChannelManifestUrl' in manifest and b'kUpdateServer' in manifest and b'ChannelManifestUrl(' in updater and b'shared_url_loader_factory()' in updater,'UPDATER_FEED_CHANGED: review launcher DNS mitigation before building')
+
 def resolve():
     all_r=[]
     for page in range(1,21):
@@ -96,7 +101,9 @@ def resolve():
     require(len(flags)==1 and 'BUILDFLAG(ENABLE_WIN_UPDATER)' in start and 'StartWinUpdater()' in start,'UPDATER_LAYOUT_CHANGED: audit needed')
     updater=raw(sha,'browser/updates/win_updater.cc')
     require(b'RunInstaller' in updater and b'CheckNow' in updater,'UPDATER_SOURCE_CHANGED: audit needed')
-    record={'upstream':C['upstream'],'tag':tag,'version':v,'commit':sha,'chromium':engine,'asset':a['name'],'asset_url':expected_url,'asset_sha256':h[7:],'asset_size':a['size'],'release_id':r['id'],'mode':'PORTABLEAPPS','app_id':C['app_id'],'revision':C['revision'],'package_version':package_version(v),'updater_mode':'offline-test' if flags[0]=='true' else 'source-disabled','updater_source_sha256':hashlib.sha256(updater).hexdigest(),'release_gn_sha256':hashlib.sha256(gn.encode()).hexdigest(),'start_updater_sha256':hashlib.sha256(start.encode()).hexdigest(),'packager':C['packager'],'publisher':C['publisher'],'builder_commit':os.environ.get('GITHUB_SHA','local')}
+    manifest_header=raw(sha,'browser/updates/update_manifest.h'); manifest_source=raw(sha,'browser/updates/update_manifest.cc')
+    if flags[0]=='true': check_update_feed(manifest_header,manifest_source,updater)
+    record={'upstream':C['upstream'],'tag':tag,'version':v,'commit':sha,'chromium':engine,'asset':a['name'],'asset_url':expected_url,'asset_sha256':h[7:],'asset_size':a['size'],'release_id':r['id'],'mode':'PORTABLEAPPS','app_id':C['app_id'],'revision':C['revision'],'package_version':package_version(v),'updater_mode':'online-test' if flags[0]=='true' else 'source-disabled','update_feed_host':C['update_feed_host'],'update_manifest_header_sha256':hashlib.sha256(manifest_header).hexdigest(),'update_manifest_source_sha256':hashlib.sha256(manifest_source).hexdigest(),'updater_source_sha256':hashlib.sha256(updater).hexdigest(),'release_gn_sha256':hashlib.sha256(gn.encode()).hexdigest(),'start_updater_sha256':hashlib.sha256(start.encode()).hexdigest(),'packager':C['packager'],'publisher':C['publisher'],'builder_commit':os.environ.get('GITHUB_SHA','local')}
     # Fingerprint covers all tracked builder inputs, not mutable build output.
     tracked=run(['git','ls-files','-z'],60).split('\0') if (ROOT/'.git').exists() else []
     record['builder_files_sha256']=hashlib.sha256(''.join(p+':'+digest(ROOT/p)+'\n' for p in sorted(tracked) if p and p!='production-acceptance.json' and (ROOT/p).is_file()).encode()).hexdigest()
@@ -163,7 +170,7 @@ def stage():
     require(os.name=='nt','Windows required'); require(not WORK.exists() and not DIST.exists(),'Use a clean checkout; work/dist already exist')
     WORK.mkdir(); DIST.mkdir(); verify_shared(); r=resolve()
     if os.environ.get('REQUEST_PUBLISH')=='true':
-        require(r['updater_mode']=='source-disabled','PRODUCTION_BLOCKED: source updater enabled; run with publish=false for offline tests')
+        require(r['updater_mode']=='source-disabled','PRODUCTION_BLOCKED: source updater enabled; run with publish=false for experimental tests')
         repo=os.environ['GITHUB_REPOSITORY']; engine=os.environ['REQUEST_ENGINE']; tag=f"portable-v{r['version']}-{r['revision']}-portableapps-{engine}"
         existing=subprocess.run(['gh','release','view',tag,'--repo',repo],capture_output=True,text=True,timeout=60)
         if existing.returncode==0: raise RuntimeError('RELEASE_ALREADY_EXISTS: no rebuild or overwrite; use installer-only or increment revision after review')
@@ -172,7 +179,7 @@ def stage():
     info=STAGE/'App/AppInfo'; source=STAGE/'Other/Source'; (info/'Launcher').mkdir(parents=True); source.mkdir(parents=True); (STAGE/'App/DefaultData').mkdir(); (STAGE/'Data').mkdir()
     (source/'Compass-LICENSE.txt').write_bytes(raw(r['commit'],'LICENSE'))
     shutil.copy2(ROOT/'NOTICE.md',source/'NOTICE.md'); shutil.copy2(ROOT/'launcher/Launcher.cs',source/'Launcher.cs'); shutil.copy2(ROOT/'docs/PORTABILITY.md',source/'PORTABILITY.md')
-    display=f"{r['version']} {C['revision']}" + (' Test' if r['updater_mode']=='offline-test' else '')
+    display=f"{r['version']} {C['revision']}" + (' Test' if r['updater_mode']=='online-test' else '')
     (info/'appinfo.ini').write_text(f'''[Format]\nType=PortableApps.comFormat\nVersion=3.9\n\n[Details]\nName=Compass Portable (VL)\nAppID={C['app_id']}\nPublisher=Compass Authors and independent VL packaging\nHomepage=github.com/Compass-Browser/Compass\nCategory=Internet\nDescription=Chromium-based browser with Arc-style spaces and sidebar\nLanguage=Multilingual\n\n[License]\nShareable=true\nOpenSource=true\nFreeware=true\nCommercialUse=true\n\n[Version]\nPackageVersion={r['package_version']}\nDisplayVersion={display}\n\n[Control]\nIcons=1\nStart=CompassPortable.exe\n''',encoding='utf-8')
     (info/'Launcher/CompassPortable.ini').write_text('[Launch]\nProgramExecutable=Compass\\'+exe.name+'\nWaitForProgram=true\n; Compiled custom launcher implements profile and checkpoint management.\n',encoding='utf-8')
     (source/'installer.ini').write_text('[CheckRunning]\nCloseEXE='+exe.name+'\nCloseName=Compass Portable (VL)\n[MainDirectories]\nRemoveAppDirectory=true\nRemoveOtherDirectory=true\n',encoding='ascii')
@@ -180,7 +187,7 @@ def stage():
     repository=os.environ.get('GITHUB_REPOSITORY',''); require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repository),'GITHUB_REPOSITORY missing')
     custom=ROOT/'help.html'; helpfile=STAGE/'help.html'
     if custom.is_file(): shutil.copy2(custom,helpfile)
-    else: helpfile.write_text(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Compass Portable (VL)</title></head><body><h1>Compass Portable (VL)</h1><p>Independent package, {html.escape(display)}. Start CompassPortable.exe, not the internal browser. Data/Profile holds your browser profile. Back up Data while closed.</p><p>Offline test only when the upstream updater is enabled; use a disposable VM with its network disconnected. Never use real credentials in test builds. Do not set the browser as default or import another installed profile.</p><p>Updates: <a href="https://github.com/{repository}/releases">independent releases</a>. <a href="https://github.com/Compass-Browser/Compass/issues">Upstream support</a>.</p></body></html>',encoding='utf-8')
+    else: helpfile.write_text(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Compass Portable (VL)</title></head><body><h1>Compass Portable (VL)</h1><p>Independent package, {html.escape(display)}. Start CompassPortable.exe, not the internal browser. Data/Profile holds your browser profile. Back up Data while closed.</p><p>Experimental online test when the upstream updater is enabled; the browser-only update-feed DNS rule is not verified isolation. Direct connections only; do not use on networks requiring a proxy. No VM or adapter changes required. Never use real credentials in test builds; do not use as your daily browser. Do not set the browser as default or import another installed profile.</p><p>Updates: <a href="https://github.com/{repository}/releases">independent releases</a>. <a href="https://github.com/Compass-Browser/Compass/issues">Upstream support</a>.</p></body></html>',encoding='utf-8')
     require(re.search(r'<body\b',helpfile.read_text(encoding='utf-8-sig'),re.I),'OFFICIAL_HELP_INVALID')
     write_json(WORK/'record.json',r)
     print(f'Staged browser: {exe}')
@@ -219,6 +226,7 @@ def verify_zip(p, destination=None):
         require(total<4*1024**3,'ZIP size bound exceeded'); require(z.testzip() is None,'ZIP CRC failure')
         base=C['app_id']+'/'
         r=json.loads(z.read(base+'Other/Source/build-record.json')); require(r['app_id']==C['app_id'] and r['mode']=='PORTABLEAPPS' and r['revision']==C['revision'] and r['packager']==C['packager'] and r['publisher']==C['publisher'],'Incompatible ZIP provenance')
+        require(r['updater_mode'] in ('online-test','source-disabled') and r['update_feed_host']==C['update_feed_host'],'Unknown updater disposition or feed'); require(z.read(base+'App/portable-build.txt').decode('ascii').splitlines()==[r['version'],r['exe'],r['updater_mode']],'Launcher metadata mismatch')
         require(r['package_version']==package_version(r['version']) and r['smoke']['passed'] and r['build_id']==build_id(r),'Invalid version, build identity or smoke evidence')
         require(re.fullmatch(r'App/Compass/(compass|chrome)\.exe',r['exe'],re.I),'Unexpected browser executable')
         for name in ('CompassPortable.exe',r['exe']):

@@ -34,4 +34,4 @@ Move-Item -LiteralPath $test -Destination $relocated
 Run-Smoke $relocated
 if(!(Test-Path (Join-Path $relocated 'Data/Profile/portable-empty-test/nested')) -or (Get-Content (Join-Path $relocated 'Data/Profile/portable-marker.txt') -Raw).Trim() -ne 'persisted smoke marker'){throw 'Profile relocation lost sentinel'}
 if((Snapshot $hostRoots) -cne $before){throw 'Known host browser directory changed; manual source audit needed'}
-[ordered]@{passed=$true;headless_execution=$true;profile_initialized=$true;folder_relocation=$true;empty_directory_preserved=$true;known_host_directory_snapshot=$true;network_guard='diagnostic only';cross_drive='not run';installer_upgrade='not run';platform_updater='not run'} | ConvertTo-Json | Set-Content work/smoke.json -Encoding utf8NoBOM
+[ordered]@{passed=$true;headless_execution=$true;profile_initialized=$true;folder_relocation=$true;empty_directory_preserved=$true;known_host_directory_snapshot=$true;network_guard='headless wildcard diagnostic only';online_feed_isolation='not run';cross_drive='not run';installer_upgrade='not run';platform_updater='not run'} | ConvertTo-Json | Set-Content work/smoke.json -Encoding utf8NoBOM

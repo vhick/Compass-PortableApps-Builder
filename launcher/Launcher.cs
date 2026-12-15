@@ -10,13 +10,13 @@ using System.Windows.Forms;
 using System.Management;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Net.NetworkInformation;
 
 internal static class Launcher {
     static string root = AppDomain.CurrentDomain.BaseDirectory;
     static string data = Path.Combine(root,"Data");
     static string profile = Path.Combine(data,"Profile");
     static bool smoke;
+    const string UpdateFeedHost = "updates.compassbrowser.org";
     static void Check(bool ok,string message) { if(!ok) throw new InvalidOperationException(message); }
     static void Safe(string p) {
         if(File.Exists(p)||Directory.Exists(p)) Check((File.GetAttributes(p)&FileAttributes.ReparsePoint)==0,"Reparse point not supported: "+p);
@@ -85,19 +85,29 @@ internal static class Launcher {
             Check(info.Length==3,"Invalid portable build metadata"); VersionNumber(info[0]);
             string exe=Path.GetFullPath(Path.Combine(root,info[1])); string app=Path.GetFullPath(Path.Combine(root,"App","Compass"))+"\\";
             Check(exe.StartsWith(app,StringComparison.OrdinalIgnoreCase)&&File.Exists(exe),"Missing or unsafe browser executable");
-            Check(info[2]=="offline-test"||info[2]=="source-disabled","Unknown updater mode");
-            bool test=info[2]=="offline-test";
-            if(test&&!smoke) Check(!NetworkInterface.GetIsNetworkAvailable(),"Offline test requires disconnected network adapters. Use a disposable VM and disconnect all its network adapters.");
-            if(test&&!smoke && MessageBox.Show("EXPERIMENTAL OFFLINE TEST ONLY. Compass has a built-in conventional installer updater. Disconnect this disposable VM from the network first. Do not enter real credentials. Continue only if isolated.","Compass Portable (VL) - Test",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes) return 2;
+            Check(info[2]=="online-test"||info[2]=="source-disabled","Unknown updater mode");
+            bool test=info[2]=="online-test";
             foreach(string a in args) if(!smoke) Check(Allowed(a),"Unsupported argument (portable/security settings cannot be overridden): "+a);
             string lockPath=Path.Combine(data,"launcher.lock"); Safe(lockPath);
             using(var guard=new FileStream(lockPath,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)) {
                 Check(!BrowserRunning(exe),"Close the browser from this portable folder before launching again.");
-                TreeSafe(data); Checkpoint(info[0]); Directory.CreateDirectory(profile);
+                TreeSafe(data);
+                // Acknowledge once per upstream version and this builder revision.
+                if(test&&!smoke) {
+                    string consent=Path.Combine(data,"online-test-b1r3-"+info[0]+".accepted");
+                    Safe(consent);
+                    if(!File.Exists(consent)) {
+                        if(MessageBox.Show("Experimental portable browser. Compass's built-in installer updater is still enabled. This launcher attempts to block its update feed only for this browser; isolation is NOT proven. Use a disposable profile, no real credentials, and a direct network (no required proxy). An installer could still run if the guard fails. Continue testing?","Compass Portable (VL) - Test",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return 2;
+                        using(var marker=new FileStream(consent,FileMode.CreateNew,FileAccess.Write,FileShare.None)) { byte[] accepted=Encoding.ASCII.GetBytes("Experimental online test accepted\n");marker.Write(accepted,0,accepted.Length);marker.Flush(true); }
+                    }
+                }
+                Checkpoint(info[0]); Directory.CreateDirectory(profile);
                 string tmp=Path.Combine(data,"Runtime");Directory.CreateDirectory(tmp);
                 var flags=new List<string>{"--user-data-dir="+profile,"--disk-cache-dir="+Path.Combine(profile,"PortableCache"),"--no-first-run","--no-default-browser-check","--disable-breakpad","--disable-background-mode"};
-                // Diagnostic guard only, NOT a network sandbox or production updater isolation.
-                if(test||smoke) {flags.Add("--no-proxy-server");flags.Add("--host-resolver-rules=MAP * ~NOTFOUND");}
+                // Diagnostic rules only, NOT a network sandbox or production updater isolation.
+                // Use direct connections in online-test so proxy-side DNS does not trivially bypass the rule.
+                if(smoke) {flags.Add("--no-proxy-server");flags.Add("--host-resolver-rules=MAP * ^NOTFOUND");}
+                else if(test) {flags.Add("--no-proxy-server");flags.Add("--host-resolver-rules=MAP "+UpdateFeedHost+" ^NOTFOUND");}
                 if(smoke) flags.AddRange(new[]{"--headless","--dump-dom","about:blank"});
                 else flags.AddRange(args);
                 var psi=new ProcessStartInfo(exe,String.Join(" ",flags.Select(Quote).ToArray()));
