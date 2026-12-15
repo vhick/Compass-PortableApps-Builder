@@ -23,8 +23,10 @@
 | Artifact unavailable | Full-build artifact expired (five days), run ID wrong, or no verified ZIP generated. Re-run full test or use valid release. |
 | Existing untracked profile | Review migration and source ownership. No overwrite or reset. |
 | Downgrade refused | Restore matching old full Data backup with old binaries into a separate copy. |
-| Old offline-network warning | You are still launching b1r2. Extract a new b1r4 test package. |
+| Old offline-network warning | You are still launching b1r2. Extract a new b1r5 test package. |
 | Update feed opens or unwanted installer starts | Close the browser and stop online testing. Report the exact build and behavior. Do not delete unrelated host files. |
 | Normal sites fail on proxy-dependent network | This experimental launcher requests direct connections. Do not bypass your required proxy; use offline tests instead. |
 
 The launcher uses WMI to avoid accidentally acting on unrelated browser processes. An inaccessible process with the same executable name may cause a conservative refusal. Close it voluntarily, not through forced termination. The launcher is unsigned; don't assume guaranteed antivirus compatibility. Never bypass Windows security controls. The upstream browser signature status must be verified separately on actual binaries. If any automated checks fail, retain workflow logs and the previously tested kit; no production baseline exists yet.
+
+If your familiar profile appears empty after changing the optional workflow settings, check `chrome://version` and the variant suffix. Your old profile remains in its own Data tree. Reinstall the original configuration to use it. Never merge or convert profiles just to bypass mode isolation. A switch appearing in the command line or binary does not establish that Compass supports it.

@@ -1,5 +1,5 @@
 """Compass binary-only PortableApps staging. No upstream installer execution."""
-import argparse, configparser, hashlib, html, json, os, re, shutil, stat, struct, subprocess, sys, time, urllib.request, zipfile
+import mmap, argparse, configparser, hashlib, html, json, os, re, shutil, stat, struct, subprocess, sys, time, urllib.request, zipfile
 from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[1]
 C = json.loads((ROOT/'config.json').read_text())
@@ -10,6 +10,33 @@ VER = re.compile(r'v?(\d{8})\.(\d{4})\Z')
 
 def require(ok, message):
     if not ok: raise RuntimeError(message)
+
+FLAG_NAMES = {'disable_machine_id':'--disable-machine-id', 'disable_encryption_win':'--disable-encryption-win'}
+
+def selected_flags():
+    def boolean(name):
+        v=os.environ.get(name,'false').lower(); require(v in ('true','false'),f'Invalid Boolean: {name}'); return v=='true'
+    return {'disable_machine_id':boolean('REQUEST_MACHINE_ID'),'disable_encryption_win':boolean('REQUEST_ENCRYPTION_WIN')}
+
+def flag_variant(r):
+    opts=r.get('optional_flags'); require(isinstance(opts,dict) and set(opts)==set(FLAG_NAMES) and all(type(v) is bool for v in opts.values()),'Invalid optional flag selection')
+    return f"m{int(opts['disable_machine_id'])}e{int(opts['disable_encryption_win'])}"
+
+def launcher_lines(r):
+    return [r['version'],r['exe'],r['updater_mode'],flag_variant(r)]
+
+def profile_path(r):
+    v=flag_variant(r); return 'Data/Profile' if v=='m0e0' else f'Data/ExperimentalProfiles/{v}/Profile'
+
+def optional_flag_evidence(root):
+    # A literal in a verified binary is a hint, not proof that a switch is implemented or effective.
+    found={k:False for k in FLAG_NAMES}
+    for path in sorted(root.rglob('*')):
+        if not path.is_file() or path.name.lower() not in ('compass.exe','chrome.exe','compass.dll','chrome.dll') or not path.stat().st_size: continue
+        with path.open('rb') as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as m:
+            for k,flag in FLAG_NAMES.items():
+                literal=flag[2:]; found[k] |= m.find(literal.encode('ascii')+b'\0')>=0 or m.find(literal.encode('utf-16le')+b'\0\0')>=0
+    return {k:('literal-present-not-verified' if v else 'literal-not-found-support-unverified') for k,v in found.items()}
 
 def version(s):
     m=VER.fullmatch(s); require(m, f'UNSUPPORTED_VERSION: {s}')
@@ -104,6 +131,7 @@ def resolve():
     manifest_header=raw(sha,'browser/updates/update_manifest.h'); manifest_source=raw(sha,'browser/updates/update_manifest.cc')
     if flags[0]=='true': check_update_feed(manifest_header,manifest_source,updater)
     record={'upstream':C['upstream'],'tag':tag,'version':v,'commit':sha,'chromium':engine,'asset':a['name'],'asset_url':expected_url,'asset_sha256':h[7:],'asset_size':a['size'],'release_id':r['id'],'mode':'PORTABLEAPPS','app_id':C['app_id'],'revision':C['revision'],'package_version':package_version(v),'updater_mode':'online-test' if flags[0]=='true' else 'source-disabled','update_feed_host':C['update_feed_host'],'update_manifest_header_sha256':hashlib.sha256(manifest_header).hexdigest(),'update_manifest_source_sha256':hashlib.sha256(manifest_source).hexdigest(),'updater_source_sha256':hashlib.sha256(updater).hexdigest(),'release_gn_sha256':hashlib.sha256(gn.encode()).hexdigest(),'start_updater_sha256':hashlib.sha256(start.encode()).hexdigest(),'packager':C['packager'],'publisher':C['publisher'],'builder_commit':os.environ.get('GITHUB_SHA','local')}
+    record['optional_flags']=selected_flags()
     # Fingerprint covers all tracked builder inputs, not mutable build output.
     tracked=run(['git','ls-files','-z'],60).split('\0') if (ROOT/'.git').exists() else []
     record['builder_files_sha256']=hashlib.sha256(''.join(p+':'+digest(ROOT/p)+'\n' for p in sorted(tracked) if p and p!='production-acceptance.json' and (ROOT/p).is_file()).encode()).hexdigest()
@@ -173,24 +201,27 @@ def stage():
         plan=release_plan(r,os.environ['REQUEST_ENGINE'])
         check_release_absent(plan['tag'])
     exe=extract_payload(r)
+    r['optional_flag_evidence']=optional_flag_evidence(STAGE/'App/Compass')
+    r['optional_flag_support']='unverified; binary literals are diagnostic only'
+    print('Optional flag selection:',r['optional_flags'],'binary evidence:',r['optional_flag_evidence'])
     info=STAGE/'App/AppInfo'; source=STAGE/'Other/Source'; (info/'Launcher').mkdir(parents=True); source.mkdir(parents=True); (STAGE/'App/DefaultData').mkdir(); (STAGE/'Data').mkdir()
     (source/'Compass-LICENSE.txt').write_bytes(raw(r['commit'],'LICENSE'))
     shutil.copy2(ROOT/'NOTICE.md',source/'NOTICE.md'); shutil.copy2(ROOT/'launcher/Launcher.cs',source/'Launcher.cs'); shutil.copy2(ROOT/'docs/PORTABILITY.md',source/'PORTABILITY.md')
-    display=f"{r['version']} {C['revision']}" + (' RC' if r['updater_mode']=='online-test' else '')
+    display=f"{r['version']} {C['revision']} {flag_variant(r)}" + (' RC' if r['updater_mode']=='online-test' else '')
     (info/'appinfo.ini').write_text(f'''[Format]\nType=PortableApps.comFormat\nVersion=3.9\n\n[Details]\nName=Compass Portable (VL)\nAppID={C['app_id']}\nPublisher=Compass Authors and independent VL packaging\nHomepage=github.com/Compass-Browser/Compass\nCategory=Internet\nDescription=Chromium-based browser with Arc-style spaces and sidebar\nLanguage=Multilingual\n\n[License]\nShareable=true\nOpenSource=true\nFreeware=true\nCommercialUse=true\n\n[Version]\nPackageVersion={r['package_version']}\nDisplayVersion={display}\n\n[Control]\nIcons=1\nStart=CompassPortable.exe\n''',encoding='utf-8')
     (info/'Launcher/CompassPortable.ini').write_text('[Launch]\nProgramExecutable=Compass\\'+exe.name+'\nWaitForProgram=true\n; Compiled custom launcher implements profile and checkpoint management.\n',encoding='utf-8')
     (source/'installer.ini').write_text('[CheckRunning]\nCloseEXE='+exe.name+'\nCloseName=Compass Portable (VL)\n[MainDirectories]\nRemoveAppDirectory=true\nRemoveOtherDirectory=true\n',encoding='ascii')
-    (STAGE/'App/portable-build.txt').write_text('\n'.join([r['version'],r['exe'],r['updater_mode']])+'\n',encoding='ascii')
+    (STAGE/'App/portable-build.txt').write_text('\n'.join(launcher_lines(r))+'\n',encoding='ascii')
     repository=os.environ.get('GITHUB_REPOSITORY',''); require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repository),'GITHUB_REPOSITORY missing')
     custom=ROOT/'help.html'; helpfile=STAGE/'help.html'
     if custom.is_file(): shutil.copy2(custom,helpfile)
-    else: helpfile.write_text(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Compass Portable (VL)</title></head><body><h1>Compass Portable (VL)</h1><p>Independent package, {html.escape(display)}. Start CompassPortable.exe, not the internal browser. Data/Profile holds your browser profile. Back up Data while closed.</p><p>Private validation candidate when the upstream updater is enabled; the browser-only update-feed DNS rule is not verified isolation. Direct connections only; do not use on networks requiring a proxy. No VM or adapter changes required. Never use real credentials in test builds; do not use as your daily browser. Do not set the browser as default or import another installed profile.</p><p>Check upstream security releases regularly; stop using this candidate if a security update is available until a reviewed package is built. Updates: <a href="https://github.com/{repository}/releases">independent releases</a>. <a href="https://github.com/Compass-Browser/Compass/issues">Upstream support</a>.</p></body></html>',encoding='utf-8')
+    else: helpfile.write_text(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Compass Portable (VL)</title></head><body><h1>Compass Portable (VL)</h1><p>Independent package, {html.escape(display)}. Start CompassPortable.exe, not the internal browser. {html.escape(profile_path(r))} holds this configuration’s browser profile. Optional flags are experimental; never use real credentials. Back up Data while closed.</p><p>Private validation candidate when the upstream updater is enabled; the browser-only update-feed DNS rule is not verified isolation. Direct connections only; do not use on networks requiring a proxy. No VM or adapter changes required. Never use real credentials in test builds; do not use as your daily browser. Do not set the browser as default or import another installed profile.</p><p>Check upstream security releases regularly; stop using this candidate if a security update is available until a reviewed package is built. Updates: <a href="https://github.com/{repository}/releases">independent releases</a>. <a href="https://github.com/Compass-Browser/Compass/issues">Upstream support</a>.</p></body></html>',encoding='utf-8')
     require(re.search(r'<body\b',helpfile.read_text(encoding='utf-8-sig'),re.I),'OFFICIAL_HELP_INVALID')
     write_json(WORK/'record.json',r)
     print(f'Staged browser: {exe}')
 
 def build_id(r):
-    fields={k:r[k] for k in ('asset_sha256','commit','builder_files_sha256','revision','app_id','updater_mode','7zip_sha256')}
+    fields={k:r[k] for k in ('asset_sha256','commit','builder_files_sha256','revision','app_id','updater_mode','7zip_sha256','optional_flags')}
     fields.update({k:r['toolchain'][k] for k in ('compiler_sha256','python','runner')})
     return hashlib.sha256(json.dumps(fields,sort_keys=True).encode()).hexdigest()
 
@@ -201,11 +232,11 @@ def emit_running_exe(r):
 def finalize():
     r=json.loads((WORK/'record.json').read_text()); require(pe(STAGE/'CompassPortable.exe')==0x8664,'Launcher is not x64 PE')
     require((WORK/'smoke.json').exists(),'Windows smoke evidence missing')
-    r['smoke']=json.loads((WORK/'smoke.json').read_text()); require(r['smoke']['passed'],'Windows smoke failed')
+    r['smoke']=json.loads((WORK/'smoke.json').read_text()); require(r['smoke']['passed'] and r['smoke']['flag_variant']==flag_variant(r),'Windows smoke failed or variant mismatch')
     r['files']=app_manifest(STAGE); require('App/AppInfo/appicon.ico' in r['files'],'Icon missing')
     r['build_id']=build_id(r)
     write_json(STAGE/'Other/Source/build-record.json',r)
-    out=DIST/f"{C['app_id']}_{r['version']}-{C['revision']}-portableapps.zip"
+    out=DIST/f"{C['app_id']}_{r['version']}-{C['revision']}-{flag_variant(r)}-portableapps.zip"
     with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=5,allowZip64=True) as z:
         for p in sorted(STAGE.rglob('*')):
             rel=p.relative_to(STAGE).as_posix(); require(not rel.startswith('Data/'),'Unexpected user Data in stage')
@@ -223,8 +254,9 @@ def verify_zip(p, destination=None):
         require(total<4*1024**3,'ZIP size bound exceeded'); require(z.testzip() is None,'ZIP CRC failure')
         base=C['app_id']+'/'
         r=json.loads(z.read(base+'Other/Source/build-record.json')); require(r['app_id']==C['app_id'] and r['mode']=='PORTABLEAPPS' and r['revision']==C['revision'] and r['packager']==C['packager'] and r['publisher']==C['publisher'],'Incompatible ZIP provenance')
-        require(r['updater_mode'] in ('online-test','source-disabled') and r['update_feed_host']==C['update_feed_host'],'Unknown updater disposition or feed'); require(z.read(base+'App/portable-build.txt').decode('ascii').splitlines()==[r['version'],r['exe'],r['updater_mode']],'Launcher metadata mismatch')
-        require(r['package_version']==package_version(r['version']) and r['smoke']['passed'] and r['build_id']==build_id(r),'Invalid version, build identity or smoke evidence')
+        require(r['updater_mode'] in ('online-test','source-disabled') and r['update_feed_host']==C['update_feed_host'],'Unknown updater disposition or feed'); require(z.read(base+'App/portable-build.txt').decode('ascii').splitlines()==launcher_lines(r),'Launcher metadata mismatch')
+        require(r.get('optional_flag_support')=='unverified; binary literals are diagnostic only' and isinstance(r.get('optional_flag_evidence'),dict) and set(r['optional_flag_evidence'])==set(FLAG_NAMES) and all(v in ('literal-present-not-verified','literal-not-found-support-unverified') for v in r['optional_flag_evidence'].values()),'Missing or invalid optional flag evidence')
+        require(r['package_version']==package_version(r['version']) and r['smoke']['passed'] and r['smoke'].get('flag_variant')==flag_variant(r) and r['build_id']==build_id(r),'Invalid version, build identity or smoke evidence')
         require(re.fullmatch(r'App/Compass/(compass|chrome)\.exe',r['exe'],re.I),'Unexpected browser executable')
         for name in ('CompassPortable.exe',r['exe']):
             with z.open(base+name) as f:
@@ -256,7 +288,7 @@ def reuse():
         matches=published_checksum((DIST/'SHA256SUMS.txt').read_text(),p.name)
         side.write_text(matches+'  '+p.name+'\n',encoding='ascii')
     require(side.is_file() and side.read_text().split()[0]==digest(p),'ZIP checksum missing/mismatch')
-    r=verify_zip(p,WORK); external=DIST/'build-record.json'
+    r=verify_zip(p,WORK); require(p.name==f"{C['app_id']}_{r['version']}-{r['revision']}-{flag_variant(r)}-portableapps.zip",'ZIP filename/variant mismatch'); external=DIST/'build-record.json'
     if external.exists(): require(json.loads(external.read_text())==r,'External build record mismatch')
     else: write_json(external,r)
     up=api(f'repos/{C["upstream"]}/releases/tags/{r["tag"]}'); require(not up['draft'] and not up['prerelease'] and up['id']==r['release_id'],'Original release no longer verified stable')
@@ -270,12 +302,12 @@ def reuse():
 def release_plan(r, engine, rebuild=False):
     require(engine in ('custom-nsis','official','both'),'Invalid engine')
     require(r['updater_mode'] in ('online-test','source-disabled'),'Unknown updater mode')
-    suffix=f"v{r['version']}-{r['revision']}-portableapps-{engine}" + ("-installer-only" if rebuild else "")
-    if r['updater_mode']=='online-test':
+    suffix=f"v{r['version']}-{r['revision']}-{flag_variant(r)}-portableapps-{engine}" + ("-installer-only" if rebuild else "")
+    if r['updater_mode']=='online-test' or flag_variant(r)!='m0e0':
         # Private validation releases are not production approvals. Never change visibility.
         repo=os.environ.get('GITHUB_REPOSITORY','')
         require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repo),'GITHUB_REPOSITORY missing')
-        require(api('repos/'+repo).get('private') is True,'PRIVATE_RC_REQUIRED: updater-enabled validation releases require a private repository; use publish=false for artifacts')
+        require(api('repos/'+repo).get('private') is True,'PRIVATE_RC_REQUIRED: updater-enabled or experimental-flag validation releases require a private repository; use publish=false for artifacts')
         require(os.environ.get('REQUEST_PRUNE','false').lower()=='false','RC_PRUNE_BLOCKED: pruning is disabled for private validation releases')
         return {'tag':'portable-rc-'+suffix,'prefix':'portable-rc-','title':'PRIVATE VALIDATION ONLY - '+suffix,'prune':'false'}
     return {'tag':'portable-'+suffix,'prefix':'portable-v','title':'Compass Portable (VL) - '+suffix,'prune':os.environ.get('REQUEST_PRUNE','false').lower()}
@@ -291,11 +323,11 @@ def publish_gate(engine, rebuild=False):
     complete_record=json.loads((DIST/'output-set.json').read_text())
     require(complete_record.get('complete') is True and complete_record.get('engine')==engine and complete_record.get('build_id')==r['build_id'],'Incomplete or mismatched output set')
     plan=release_plan(r,engine,rebuild)
-    if r['updater_mode']=='source-disabled':
+    if r['updater_mode']=='source-disabled' and flag_variant(r)=='m0e0':
         a=ROOT/'production-acceptance.json'; require(a.is_file(),'PRODUCTION_BLOCKED: exact-build acceptance record required')
         v=json.loads(a.read_text()); require(v.get('build_id')==r['build_id'] and all(v.get(k) is True for k in ('updater_isolation','platform_identity','both_installer_upgrades','runtime_portability','redistribution_review','rollback_review')),'PRODUCTION_BLOCKED: manual acceptance is incomplete or for different inputs')
     else:
-        print('PRIVATE VALIDATION ONLY: not production approved; updater isolation unverified.')
+        print('PRIVATE VALIDATION ONLY: not production approved; updater isolation and/or experimental flags unverified.')
     check_release_absent(plan['tag'])
     with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as f:
         for k,v in plan.items(): f.write(f'{k}={v}\n')
@@ -310,7 +342,7 @@ def collect(engine, folder):
     listing=run([sevenzip(),'l','-slt','-sccUTF-8',p],120).replace('\\','/').lower()
     for entry in ('App/AppInfo/appinfo.ini','CompassPortable.exe',r['exe']):
         require(any(line.startswith('path = ') and (line[7:]==entry.lower() or line[7:].endswith('/'+entry.lower())) for line in listing.splitlines()),f'Installer payload missing {entry}')
-    name=f"{C['app_id']}_{r['version']}-{r['revision']}-{engine}.paf.exe"
+    name=f"{C['app_id']}_{r['version']}-{r['revision']}-{flag_variant(r)}-{engine}.paf.exe"
     dest=DIST/name; require(not dest.exists(),'Installer collision'); shutil.copy2(p,dest)
     (DIST/(name+'.sha256')).write_text(h+'  '+name+'\n',encoding='ascii'); meta['file']=name; write_json(DIST/(name+'.json'),meta)
 
@@ -318,11 +350,11 @@ def complete(engine, rebuild=False):
     wanted={'custom-nsis':['custom-nsis'],'official':['official'],'both':['custom-nsis','official']}[engine]
     r=json.loads((DIST/'build-record.json').read_text()); files=[]
     for e in wanted:
-        p=DIST/f"{C['app_id']}_{r['version']}-{r['revision']}-{e}.paf.exe"; require(p.is_file(),f'INCOMPLETE_OUTPUT_SET: {e}')
+        p=DIST/f"{C['app_id']}_{r['version']}-{r['revision']}-{flag_variant(r)}-{e}.paf.exe"; require(p.is_file(),f'INCOMPLETE_OUTPUT_SET: {e}')
         require((DIST/(p.name+'.sha256')).read_text().split()[0]==digest(p),'Installer checksum mismatch'); files.append(p.name)
     if not rebuild:
         z=list(DIST.glob('*.zip')); require(len(z)==1,'ZIP missing'); verify_zip(z[0]); files.insert(0,z[0].name)
-    write_json(DIST/'output-set.json',{'complete':True,'engine':engine,'files':files,'build_id':r['build_id'],'production_eligible_source':r['updater_mode']=='source-disabled'})
+    write_json(DIST/'output-set.json',{'complete':True,'engine':engine,'files':files,'build_id':r['build_id'],'optional_flags':r['optional_flags'],'production_eligible_source':r['updater_mode']=='source-disabled' and flag_variant(r)=='m0e0'})
     print('Complete requested output set (not necessarily production eligible).')
 
 if __name__=='__main__':

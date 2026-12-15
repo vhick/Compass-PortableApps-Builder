@@ -15,6 +15,7 @@ internal static class Launcher {
     static string root = AppDomain.CurrentDomain.BaseDirectory;
     static string data = Path.Combine(root,"Data");
     static string profile = Path.Combine(data,"Profile");
+    static string state = data;
     static bool smoke;
     const string UpdateFeedHost = "updates.compassbrowser.org";
     static void Check(bool ok,string message) { if(!ok) throw new InvalidOperationException(message); }
@@ -46,7 +47,7 @@ internal static class Launcher {
     }
     static long VersionNumber(string s) { DateTime d; Check(DateTime.TryParseExact(s,"yyyyMMdd.HHmm",CultureInfo.InvariantCulture,DateTimeStyles.None,out d),"Invalid Compass version: "+s); return d.Ticks; }
     static void Checkpoint(string version) {
-        string ledger=Path.Combine(data,"Versions"); Safe(ledger); Directory.CreateDirectory(ledger);
+        string ledger=Path.Combine(state,"Versions"); Safe(ledger); Directory.CreateDirectory(ledger);
         string[] markers=Directory.GetFiles(ledger,"*.started");
         foreach(string marker in markers) { Safe(marker); Check(File.ReadAllText(marker)==Path.GetFileNameWithoutExtension(marker),"Incomplete version marker; restore a verified backup before proceeding."); }
         string previous=markers.Select(x=>Path.GetFileNameWithoutExtension(x)).OrderByDescending(VersionNumber).FirstOrDefault();
@@ -54,7 +55,7 @@ internal static class Launcher {
             Check(VersionNumber(version)>=VersionNumber(previous),"Downgrade refused. Restore a matching pre-upgrade Data backup into a separate copy.");
             if(previous==version) return;
             if(Directory.Exists(profile)) {
-                string backups=Path.Combine(data,"Checkpoints"); Safe(backups); Directory.CreateDirectory(backups);
+                string backups=Path.Combine(state,"Checkpoints"); Safe(backups); Directory.CreateDirectory(backups);
                 string name=previous+"-"+Guid.NewGuid().ToString("N"); string partial=Path.Combine(backups,name+".partial");
                 CopyVerified(profile,partial); Directory.Move(partial,Path.Combine(backups,name));
             }
@@ -82,11 +83,15 @@ internal static class Launcher {
         try {
             Safe(root); Safe(Path.Combine(root,"App")); Safe(data); Directory.CreateDirectory(data);
             string[] info=File.ReadAllLines(Path.Combine(root,"App","portable-build.txt"));
-            Check(info.Length==3,"Invalid portable build metadata"); VersionNumber(info[0]);
+            Check(info.Length==4,"Invalid portable build metadata"); VersionNumber(info[0]);
             string exe=Path.GetFullPath(Path.Combine(root,info[1])); string app=Path.GetFullPath(Path.Combine(root,"App","Compass"))+"\\";
             Check(exe.StartsWith(app,StringComparison.OrdinalIgnoreCase)&&File.Exists(exe),"Missing or unsafe browser executable");
             Check(info[2]=="online-test"||info[2]=="source-disabled","Unknown updater mode");
             bool test=info[2]=="online-test";
+            string variant=info[3];
+            Check(variant=="m0e0"||variant=="m1e0"||variant=="m0e1"||variant=="m1e1","Invalid optional flag configuration");
+            bool machine=variant[1]=='1', encryption=variant[3]=='1';
+            bool experimental=machine||encryption;
             foreach(string a in args) if(!smoke) Check(Allowed(a),"Unsupported argument (portable/security settings cannot be overridden): "+a);
             string lockPath=Path.Combine(data,"launcher.lock"); Safe(lockPath);
             using(var guard=new FileStream(lockPath,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)) {
@@ -103,9 +108,23 @@ internal static class Launcher {
                         using(var marker=new FileStream(consent,FileMode.CreateNew,FileAccess.Write,FileShare.None)) { byte[] accepted=Encoding.ASCII.GetBytes("Experimental online test accepted\n");marker.Write(accepted,0,accepted.Length);marker.Flush(true); }
                     }
                 }
+                // Never open the default or another variant's profile with different optional flags.
+                if(experimental) {
+                    string parent=Path.Combine(data,"ExperimentalProfiles"); Safe(parent);
+                    state=Path.Combine(parent,variant); Safe(state); Directory.CreateDirectory(state);
+                    profile=Path.Combine(state,"Profile");
+                    string acceptance=Path.Combine(state,"experimental-flags.accepted"); Safe(acceptance);
+                    if(!smoke && !File.Exists(acceptance)) {
+                        if(MessageBox.Show("Experimental flags: "+variant+". Compass support is unverified. Encryption may be weakened. This separate profile is for disposable testing only; never sign in or store real credentials. Continue?","Compass Portable (VL) - Experimental flags",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return 2;
+                        using(var f=new FileStream(acceptance,FileMode.CreateNew,FileAccess.Write,FileShare.None)) { byte[] b=Encoding.ASCII.GetBytes(variant);f.Write(b,0,b.Length);f.Flush(true); }
+                    }
+                    if(File.Exists(acceptance)) Check(File.ReadAllText(acceptance)==variant,"Invalid experimental flag acknowledgement");
+                }
                 Checkpoint(info[0]); Directory.CreateDirectory(profile);
-                string tmp=Path.Combine(data,"Runtime");Directory.CreateDirectory(tmp);
+                string tmp=Path.Combine(state,"Runtime");Directory.CreateDirectory(tmp);
                 var flags=new List<string>{"--user-data-dir="+profile,"--disk-cache-dir="+Path.Combine(profile,"PortableCache"),"--no-first-run","--no-default-browser-check","--disable-breakpad","--disable-background-mode"};
+                if(machine) flags.Add("--disable-machine-id");
+                if(encryption) flags.Add("--disable-encryption-win");
                 // Diagnostic rules only, NOT a network sandbox or production updater isolation.
                 // Use direct connections in online-test so proxy-side DNS does not trivially bypass the rule.
                 if(smoke) {flags.Add("--no-proxy-server");flags.Add("--host-resolver-rules=MAP * ^NOTFOUND");}

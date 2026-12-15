@@ -1,6 +1,6 @@
 # Portability design and data protection
 
-This application is a full Chromium fork. The builder extracts the release mini-installer as an archive; it never executes upstream setup. Original browser binary layouts are preserved. The compiled x64 .NET Framework launcher obtains its root relative to its own location and passes Chromium's user-data and disk-cache switches. The launcher is a separate independent executable, not a renamed script. It keeps Chromium's security sandbox and credential encryption intact, makes no registry or global security changes, and does not use Chrome++ or DLL injection.
+This application is a full Chromium fork. The builder extracts the release mini-installer as an archive; it never executes upstream setup. Original browser binary layouts are preserved. The compiled x64 .NET Framework launcher obtains its root relative to its own location and passes Chromium's user-data and disk-cache switches. The launcher is a separate independent executable, not a renamed script. It keeps Chromium's security sandbox intact and retains default credential encryption when both options are off, makes no registry or global security changes, and does not use Chrome++ or DLL injection.
 
 ```
 CompassPortable.vl/
@@ -10,7 +10,7 @@ CompassPortable.vl/
   App/AppInfo/appicon.ico, appicon_16.png, appicon_32.png, appicon_128.png
   App/AppInfo/Launcher/CompassPortable.ini
   App/Compass/                     # unchanged extracted browser layout
-  App/portable-build.txt           # version, executable, updater disposition
+  App/portable-build.txt           # version, executable, updater disposition, flag variant
   App/DefaultData/                 # empty
   Data/                            # no personal files in distributed ZIP
   Other/Source/                    # launcher source, notices and provenance
@@ -40,7 +40,7 @@ Close the launcher and all its children before installation. Both shared engines
 
 No older Compass independent package has been verified. Do not automatically rename any other app. If an older independently owned copy exists, inspect its AppID and provenance, back up the complete source folder, and copy only its known profile/Data tree into a new separate independent package. A profile without this launcher's ledger is intentionally refused. After verifying ownership, exact prior upstream version and backup, create `Data/Versions/YYYYMMDD.HHMM.started` with the prior version text and no newline (PowerShell `Set-Content -NoNewline -Encoding ascii`). Never create markers to bypass a downgrade guard; this is only for explicit migration of a known prior version. If profile provenance is uncertain, leave the existing package untouched.
 
-Do not open a newer profile with an older Chromium build. Restore the pre-upgrade full Data backup with its matching old binaries into a separate copy, and test before changing anything. Built-in checkpoints are profile-only; restore the matching version ledger from the full backup, not by deleting markers to force an older build. Rollback cannot be guaranteed after profile/schema migration. Windows DPAPI and potentially app-bound encryption may prevent cookies, password records and login sessions from roaming between machines or Windows accounts. Do not disable encryption. Use upstream sync or supported export where appropriate after production safety is established.
+Do not open a newer profile with an older Chromium build. Restore the pre-upgrade full Data backup with its matching old binaries into a separate copy, and test before changing anything. Built-in checkpoints are profile-only; restore the matching version ledger from the full backup, not by deleting markers to force an older build. Rollback cannot be guaranteed after profile/schema migration. Windows DPAPI and potentially app-bound encryption may prevent cookies, password records and login sessions from roaming between machines or Windows accounts. Do not disable encryption on a real profile. Use upstream sync or supported export where appropriate after production safety is established.
 
 ## Updater blocker
 
@@ -49,3 +49,7 @@ Stable v20261201.2033 enables a custom Windows installer updater. b1r3 and b1r4 
 Private validation release publication is supported in b1r4; this is not approval for daily use. The warning from Chromium remains intentional, and upstream security releases must be monitored manually. A production implementation requires a verified upstream portable distribution with `compass_enable_win_updater=false` (or an upstream-supported portable runtime switch, in which case this builder must be adapted and reviewed). The current adapter recognizes only the audited source flag and source layout; it does not pretend that DNS manipulation disables the application updater reliably. A full source build with that GN setting is technically viable on a sufficiently provisioned machine, but this kit intentionally does not compile Chromium on a standard GitHub Free Windows runner. No source-build fallback has been implemented. A change in upstream update architecture needs manual review. User-facing security updates must be maintained through the independent releases once the blocker is resolved.
 
 TraceGuard harvesting is intentionally omitted: the audited persistent spaces/sidebar state lives in the redirected profile, and speculative harvesting from host folders would risk unrelated browser data. Known-directory snapshots and App write detection in CI are checks, not cleanup. Any actual external writes require source-based remediation rather than broad deletion or recovery. Empty directories are preserved directly and during checkpoint copies.
+
+## b1r5 experimental option isolation
+
+The unchanged secure-default `m0e0` configuration uses the paths above. `m1e0`, `m0e1`, and `m1e1` each use a separate `Data/ExperimentalProfiles/<variant>` state root, including Profile, Versions, Checkpoints, Runtime and a first-use acknowledgement. All still share the original package lock. This prevents silent changes to the default profile or other variants. The flags are merely forwarded, never implemented through patches or decryption. The effect on Compass is unverified. Keep experimental profiles disposable and never copy credentials into them. Back up all Data before replacing the package. The same AppID is retained; install variants into different parent directories for side-by-side testing. Switching back to default selects the original profile.
