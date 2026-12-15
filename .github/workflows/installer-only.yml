@@ -17,11 +17,11 @@ on:
         options: [custom-nsis, official, both]
         default: custom-nsis
       publish:
-        description: Publish private validation release (production only with accepted updater-disabled build)
+        description: Publish validation release after redistribution review (public or private)
         type: boolean
         default: false
       prune:
-        description: Prune older publisher-managed mutable releases (production only)
+        description: Prune older managed mutable releases in the same configuration
         type: boolean
         default: false
 permissions:
@@ -70,7 +70,7 @@ jobs:
           output-dir: work/installers/custom
           engine: custom-nsis
           running-exe: ${{ steps.zip.outputs.running_exe }}
-          package-revision: b1r5
+          package-revision: b1r6
           timeout-seconds: '1800'
       - name: Verify and retain custom-nsis output
         if: ${{ !cancelled() && steps.custom.outcome == 'success' }}
@@ -85,7 +85,7 @@ jobs:
           output-dir: work/installers/official
           engine: official
           running-exe: ${{ steps.zip.outputs.running_exe }}
-          package-revision: b1r5
+          package-revision: b1r6
           timeout-seconds: '1800'
       - name: Verify and retain official output
         if: ${{ !cancelled() && steps.official.outcome == 'success' }}
@@ -94,7 +94,7 @@ jobs:
         id: complete
         if: ${{ !cancelled() && steps.zip.outcome == 'success' }}
         run: python scripts/build.py complete --engine $env:REQUEST_ENGINE --rebuild
-      - name: Release acceptance and visibility gate
+      - name: Release acceptance and output gate
         id: gate
         if: ${{ success() && inputs.publish && steps.complete.outcome == 'success' }}
         run: python scripts/build.py gate --engine $env:REQUEST_ENGINE --rebuild

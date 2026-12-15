@@ -1,6 +1,6 @@
 {
-  "builder_revision": "b1r5",
-  "local_fixture_tests_passed": 40,
+  "builder_revision": "b1r6",
+  "local_fixture_tests_passed": 42,
   "production_status": "blocked-upstream-updater-enabled",
   "windows_runtime_validated": false,
   "platform_identity_validated": false,
@@ -29,10 +29,15 @@
       "build_log_independently_reviewed": false
     }
   ],
-  "private_validation_publication": "implemented-local-fixtures-only",
   "optional_flags": {
     "default": "m0e0",
     "status": "unverified Compass support; local fixture tests only",
     "windows_runtime_validated": false
+  },
+  "validation_publication": "public-or-private; scoped retention; local fixtures only",
+  "b1r5_failed_run": {
+    "source": "logs_133945750365.zip",
+    "error": "PRIVATE_RC_REQUIRED",
+    "packaging_reached": false
   }
 }

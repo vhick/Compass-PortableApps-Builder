@@ -21,7 +21,7 @@ class ResolverTests(unittest.TestCase):
     def test_ambiguous_asset(self):
         r=release('20261201.2033');r['assets'].append({'name':'CompassSetup-20261201.2033-x64.exe'})
         with self.assertRaisesRegex(RuntimeError,'AMBIGUOUS'):b.select_release([r])
-    def test_package_version(self):self.assertEqual(b.package_version('20261201.2033'),'2026.1201.2033.5')
+    def test_package_version(self):self.assertEqual(b.package_version('20261201.2033'),'2026.1201.2033.6')
     def test_invalid_date(self):
         with self.assertRaises(ValueError):b.version('20261301.2033')
     def test_archive_path_guard(self):
@@ -31,8 +31,8 @@ class ResolverTests(unittest.TestCase):
 
 class ZipTests(unittest.TestCase):
     def fixture(self, p, change=False, data=False, wrongroot=False, variant="m0e0"):
-        files={'CompassPortable.exe':fake_pe(),'App/Compass/compass.exe':fake_pe(),'App/AppInfo/appinfo.ini':b'[Details]\nAppID=CompassPortable.vl\n[Control]\nStart=CompassPortable.exe\n[Version]\nPackageVersion=2026.1201.2033.5\n','help.html':b'<!doctype html><html><body>Test</body></html>','App/portable-build.txt':b'20261201.2033\nApp/Compass/compass.exe\nonline-test\nm0e0\n'}
-        r={'app_id':b.C['app_id'],'mode':'PORTABLEAPPS','revision':b.C['revision'],'packager':b.C['packager'],'publisher':b.C['publisher'],'package_version':'2026.1201.2033.5','version':'20261201.2033','smoke':{'passed':True,'flag_variant':'m0e0'},'optional_flags':{'disable_machine_id':False,'disable_encryption_win':False},'optional_flag_support':'unverified; binary literals are diagnostic only','optional_flag_evidence':{k:'literal-not-found-support-unverified' for k in b.FLAG_NAMES},'exe':'App/Compass/compass.exe','asset_sha256':'a'*64,'commit':'b'*40,'builder_files_sha256':'c'*64,'updater_mode':'online-test','update_feed_host':b.C['update_feed_host'],'7zip_sha256':'d'*64,'toolchain':{'compiler_sha256':'e'*64,'python':'Python test','runner':'test'},'files':{k:hashlib.sha256(v).hexdigest() for k,v in files.items()}}
+        files={'CompassPortable.exe':fake_pe(),'App/Compass/compass.exe':fake_pe(),'App/AppInfo/appinfo.ini':b'[Details]\nAppID=CompassPortable.vl\n[Control]\nStart=CompassPortable.exe\n[Version]\nPackageVersion=2026.1201.2033.6\n','help.html':b'<!doctype html><html><body>Test</body></html>','App/portable-build.txt':b'20261201.2033\nApp/Compass/compass.exe\nonline-test\nm0e0\n'}
+        r={'app_id':b.C['app_id'],'mode':'PORTABLEAPPS','revision':b.C['revision'],'packager':b.C['packager'],'publisher':b.C['publisher'],'package_version':'2026.1201.2033.6','version':'20261201.2033','smoke':{'passed':True,'flag_variant':'m0e0'},'optional_flags':{'disable_machine_id':False,'disable_encryption_win':False},'optional_flag_support':'unverified; binary literals are diagnostic only','optional_flag_evidence':{k:'literal-not-found-support-unverified' for k in b.FLAG_NAMES},'exe':'App/Compass/compass.exe','asset_sha256':'a'*64,'commit':'b'*40,'builder_files_sha256':'c'*64,'updater_mode':'online-test','update_feed_host':b.C['update_feed_host'],'7zip_sha256':'d'*64,'toolchain':{'compiler_sha256':'e'*64,'python':'Python test','runner':'test'},'files':{k:hashlib.sha256(v).hexdigest() for k,v in files.items()}}
         r['optional_flags']={'disable_machine_id':variant[1]=='1','disable_encryption_win':variant[3]=='1'}
         r['smoke']['flag_variant']=variant
         files['App/portable-build.txt']=('\n'.join(b.launcher_lines(r))+'\n').encode('ascii')
@@ -110,42 +110,67 @@ class OnlineModeTests(unittest.TestCase):
         b.check_update_feed(h,m,u)
         for hh,mm,uu in ((h.replace(b'updates.',b'new.'),m,u),(h,b'',u),(h,m,b'')):
             with self.assertRaisesRegex(RuntimeError,'UPDATER_FEED_CHANGED'): b.check_update_feed(hh,mm,uu)
-    def test_private_rc_plan(self):
+    def test_candidate_release_plan(self):
         from unittest.mock import patch
-        r={'updater_mode':'online-test','version':'20261201.2033','revision':'b1r5','optional_flags':{'disable_machine_id':False,'disable_encryption_win':False}}
-        with patch.dict(b.os.environ,{'GITHUB_REPOSITORY':'owner/repo','REQUEST_PRUNE':'false'}),patch.object(b,'api',return_value={'private':True}):
+        r={'updater_mode':'online-test','version':'20261201.2033','revision':'b1r6','optional_flags':{'disable_machine_id':False,'disable_encryption_win':False}}
+        with patch.dict(b.os.environ,{'REQUEST_PRUNE':'false'}):
             plan=b.release_plan(r,'both')
-            self.assertEqual(plan['tag'],'portable-rc-v20261201.2033-b1r5-m0e0-portableapps-both')
+            self.assertEqual(plan['tag'],'portable-rc-m0e0-portableapps-both-full-v20261201.2033-b1r6')
             self.assertEqual(plan['prune'],'false')
-            self.assertTrue(plan['title'].startswith('PRIVATE VALIDATION ONLY'))
-            self.assertTrue(b.release_plan(r,'official',True)['tag'].endswith('-installer-only'))
-    def test_public_or_unknown_visibility_rejected(self):
+            self.assertTrue(plan['title'].startswith('VALIDATION ONLY - NOT PRODUCTION'))
+            self.assertIn('-installer-only-v',b.release_plan(r,'official',True)['tag'])
+    def test_visibility_independent_release(self):
         from unittest.mock import patch
-        r={'updater_mode':'online-test','version':'20261201.2033','revision':'b1r5','optional_flags':{'disable_machine_id':False,'disable_encryption_win':False}}
-        with patch.dict(b.os.environ,{'GITHUB_REPOSITORY':'owner/repo','REQUEST_PRUNE':'false'}):
-            for state in ({'private':False},{}, {'private':'true'}):
-                with patch.object(b,'api',return_value=state),self.assertRaisesRegex(RuntimeError,'PRIVATE_RC_REQUIRED'): b.release_plan(r,'custom-nsis')
-    def test_private_rc_prune_refused(self):
+        r={'updater_mode':'online-test','version':'20261201.2033','revision':'b1r6','optional_flags':{'disable_machine_id':True,'disable_encryption_win':True}}
+        # No visibility lookup even when the API is unavailable.
+        with patch.dict(b.os.environ,{'REQUEST_PRUNE':'true'}),patch.object(b,'api',side_effect=AssertionError('Unexpected visibility lookup')) as api:
+            for repo in ('public/repo','private/repo',''):
+                with patch.dict(b.os.environ,{'GITHUB_REPOSITORY':repo}):
+                    self.assertEqual(b.release_plan(r,'both')['prune'],'true')
+            api.assert_not_called()
+    def test_candidate_prune_scope(self):
         from unittest.mock import patch
-        r={'updater_mode':'online-test','version':'20261201.2033','revision':'b1r5','optional_flags':{'disable_machine_id':False,'disable_encryption_win':False}}
-        with patch.dict(b.os.environ,{'GITHUB_REPOSITORY':'owner/repo','REQUEST_PRUNE':'true'}),patch.object(b,'api',return_value={'private':True}),self.assertRaisesRegex(RuntimeError,'RC_PRUNE_BLOCKED'): b.release_plan(r,'custom-nsis')
+        import itertools
+        prefixes=[]; tags=[]
+        with patch.dict(b.os.environ,{'REQUEST_PRUNE':'true'}):
+            for m,e,engine,rebuild in itertools.product((False,True),(False,True),('custom-nsis','official','both'),(False,True)):
+                r={'updater_mode':'online-test','version':'20261201.2033','revision':'b1r6','optional_flags':{'disable_machine_id':m,'disable_encryption_win':e}}
+                plan=b.release_plan(r,engine,rebuild); prefixes.append(plan['prefix']); tags.append(plan['tag'])
+                self.assertEqual(plan['prune'],'true')
+                newer=dict(r,version='20261202.2033',revision='b1r7')
+                self.assertTrue(b.release_plan(newer,engine,rebuild)['tag'].startswith(plan['prefix']))
+            for i,prefix in enumerate(prefixes):
+                self.assertEqual([t for t in tags if t.startswith(prefix)],[tags[i]])
+                self.assertFalse('portable-rc-v20261201.2033-b1r5-m1e1-portableapps-both'.startswith(prefix))
+                self.assertFalse('portable-v20261201.2033-b1r5-m0e0-portableapps-both'.startswith(prefix))
+    def test_invalid_prune_rejected(self):
+        from unittest.mock import patch
+        r={'updater_mode':'online-test','version':'20261201.2033','revision':'b1r6','optional_flags':{'disable_machine_id':False,'disable_encryption_win':False}}
+        with patch.dict(b.os.environ,{'REQUEST_PRUNE':'yes'}),self.assertRaisesRegex(RuntimeError,'Invalid prune'): b.release_plan(r,'both')
+    def test_production_prefix_distinct(self):
+        from unittest.mock import patch
+        r={'updater_mode':'source-disabled','version':'20261201.2033','revision':'b1r6','optional_flags':{'disable_machine_id':False,'disable_encryption_win':False}}
+        with patch.dict(b.os.environ,{'REQUEST_PRUNE':'true'}):
+            prod=b.release_plan(r,'both'); rc=b.release_plan(dict(r,updater_mode='online-test'),'both')
+            self.assertFalse(prod['tag'].startswith(rc['prefix']))
+            self.assertFalse(rc['tag'].startswith(prod['prefix']))
     def test_production_requires_acceptance(self):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as tmp:
-            target=pathlib.Path(tmp); (target/'build-record.json').write_text(json.dumps({'updater_mode':'source-disabled','version':'20261201.2033','revision':'b1r5','optional_flags':{'disable_machine_id':False,'disable_encryption_win':False},'build_id':'fixture'})); (target/'output-set.json').write_text(json.dumps({'complete':True,'engine':'custom-nsis','build_id':'fixture'}))
+            target=pathlib.Path(tmp); (target/'build-record.json').write_text(json.dumps({'updater_mode':'source-disabled','version':'20261201.2033','revision':'b1r6','optional_flags':{'disable_machine_id':False,'disable_encryption_win':False},'build_id':'fixture'})); (target/'output-set.json').write_text(json.dumps({'complete':True,'engine':'custom-nsis','build_id':'fixture'}))
             with patch.object(b,'ROOT',target),patch.object(b,'DIST',target),self.assertRaisesRegex(RuntimeError,'PRODUCTION_BLOCKED'): b.publish_gate('custom-nsis')
     def test_release_gate_rejects_incomplete(self):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as tmp:
             target=pathlib.Path(tmp); (target/'build-record.json').write_text(json.dumps({'updater_mode':'online-test','build_id':'fixture'})); (target/'output-set.json').write_text(json.dumps({'complete':False}))
             with patch.object(b,'DIST',target),self.assertRaisesRegex(RuntimeError,'Incomplete'): b.publish_gate('custom-nsis')
-    def test_release_gate_outputs_private_plan(self):
+    def test_release_gate_outputs_candidate_plan(self):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as tmp:
-            target=pathlib.Path(tmp); (target/'build-record.json').write_text(json.dumps({'updater_mode':'online-test','version':'20261201.2033','revision':'b1r5','optional_flags':{'disable_machine_id':False,'disable_encryption_win':False},'build_id':'fixture'})); (target/'output-set.json').write_text(json.dumps({'complete':True,'engine':'both','build_id':'fixture'})); out=target/'outputs'
+            target=pathlib.Path(tmp); (target/'build-record.json').write_text(json.dumps({'updater_mode':'online-test','version':'20261201.2033','revision':'b1r6','optional_flags':{'disable_machine_id':False,'disable_encryption_win':False},'build_id':'fixture'})); (target/'output-set.json').write_text(json.dumps({'complete':True,'engine':'both','build_id':'fixture'})); out=target/'outputs'
             with patch.object(b,'DIST',target),patch.dict(b.os.environ,{'GITHUB_REPOSITORY':'owner/repo','REQUEST_PRUNE':'false','GITHUB_OUTPUT':str(out)}),patch.object(b,'api',return_value={'private':True}),patch.object(b,'check_release_absent') as absent:
-                b.publish_gate('both'); absent.assert_called_once_with('portable-rc-v20261201.2033-b1r5-m0e0-portableapps-both')
-            self.assertIn('prefix=portable-rc-',out.read_text()); self.assertIn('prune=false',out.read_text())
+                b.publish_gate('both'); absent.assert_called_once_with('portable-rc-m0e0-portableapps-both-full-v20261201.2033-b1r6')
+            self.assertIn('prefix=portable-rc-m0e0-portableapps-both-full-v',out.read_text()); self.assertIn('prune=false',out.read_text())
     def test_published_checksum_formats(self):
         h='a'*64
         for sep in (' ','  ','\t'): self.assertEqual(b.published_checksum(h+sep+'file.zip\n','file.zip'),h)
@@ -153,8 +178,8 @@ class OnlineModeTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'missing/ambiguous'): b.published_checksum(text,'file.zip')
     def test_workflow_publish_uses_validated_plan(self):
         for f in (P/'.github/workflows').glob('*.yml'):
-            s=f.read_text();self.assertIn('REQUEST_PRUNE: ${{ inputs.prune }}',s);self.assertIn('tag-prefix: ${{ steps.gate.outputs.prefix }}',s);self.assertIn('prune: ${{ steps.gate.outputs.prune }}',s);self.assertEqual(s.count('package-revision: b1r5'),2)
-        self.assertIn('(?:rc-)?',(P/'scripts/retrieve.ps1').read_text())
+            s=f.read_text();self.assertIn('REQUEST_PRUNE: ${{ inputs.prune }}',s);self.assertIn('tag-prefix: ${{ steps.gate.outputs.prefix }}',s);self.assertIn('prune: ${{ steps.gate.outputs.prune }}',s);self.assertEqual(s.count('package-revision: b1r6'),2)
+        self.assertIn('(rc|prod)',(P/'scripts/retrieve.ps1').read_text()); self.assertIn('-full-v',(P/'scripts/retrieve.ps1').read_text())
     def test_warning_not_suppressed(self):
         source=(P/'launcher/Launcher.cs').read_text()
         self.assertNotIn('--test-type',source);self.assertNotIn('--enable-automation',source);self.assertNotIn('--disable-infobars',source)
@@ -197,7 +222,7 @@ class OptionalFlagTests(unittest.TestCase):
             evidence=b.optional_flag_evidence(root)
             self.assertEqual(evidence['disable_machine_id'],'literal-present-not-verified')
             self.assertEqual(evidence['disable_encryption_win'],'literal-not-found-support-unverified')
-    def test_variant_release_tags_distinct_and_private(self):
+    def test_variant_release_tags_distinct_and_candidate(self):
         from unittest.mock import patch
         tags=set()
         with tempfile.TemporaryDirectory() as tmp,patch.dict(b.os.environ,{'GITHUB_REPOSITORY':'owner/repo','REQUEST_PRUNE':'false'}),patch.object(b,'api',return_value={'private':True}):
@@ -207,7 +232,7 @@ class OptionalFlagTests(unittest.TestCase):
                 if v!='m0e0':
                     r['updater_mode']='source-disabled'
                     self.assertTrue(b.release_plan(r,'official')['tag'].startswith('portable-rc-'))
-                    with patch.object(b,'api',return_value={'private':False}),self.assertRaisesRegex(RuntimeError,'PRIVATE_RC_REQUIRED'): b.release_plan(r,'official')
+                    with patch.object(b,'api',side_effect=AssertionError('Visibility lookup')): self.assertTrue(b.release_plan(r,'official')['tag'].startswith('portable-rc-'))
         self.assertEqual(len(tags),4)
     def test_launcher_selects_flags_and_separate_state(self):
         source=(P/'launcher/Launcher.cs').read_text()

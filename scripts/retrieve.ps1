@@ -14,7 +14,7 @@ if($Kind -eq 'actions-run'){
   # Remove old installer outputs only from newly downloaded scratch folder.
   Get-ChildItem dist -File | Where-Object {$_.Name -like '*.paf.exe*' -or $_.Name -eq 'output-set.json'} | Remove-Item -Force
 }elseif($Kind -eq 'release-tag'){
-  if($Reference -notmatch '^portable-(?:rc-)?v\d{8}\.\d{4}-b\d+r\d+-m[01]e[01]-portableapps-(custom-nsis|official|both)$'){throw 'Not a full PortableApps release tag'}
+  if($Reference -notmatch '^portable-(rc|prod)-m[01]e[01]-portableapps-(custom-nsis|official|both)-full-v\d{8}\.\d{4}-b\d+r\d+$'){throw 'Not a full PortableApps release tag'}
   $json=gh release view $Reference --repo $env:GITHUB_REPOSITORY --json body,isDraft
   if($LASTEXITCODE -ne 0){throw 'Cannot verify release'}
   $r=$json | ConvertFrom-Json

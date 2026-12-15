@@ -207,7 +207,7 @@ def stage():
     info=STAGE/'App/AppInfo'; source=STAGE/'Other/Source'; (info/'Launcher').mkdir(parents=True); source.mkdir(parents=True); (STAGE/'App/DefaultData').mkdir(); (STAGE/'Data').mkdir()
     (source/'Compass-LICENSE.txt').write_bytes(raw(r['commit'],'LICENSE'))
     shutil.copy2(ROOT/'NOTICE.md',source/'NOTICE.md'); shutil.copy2(ROOT/'launcher/Launcher.cs',source/'Launcher.cs'); shutil.copy2(ROOT/'docs/PORTABILITY.md',source/'PORTABILITY.md')
-    display=f"{r['version']} {C['revision']} {flag_variant(r)}" + (' RC' if r['updater_mode']=='online-test' else '')
+    display=f"{r['version']} {C['revision']} {flag_variant(r)}" + (' RC' if r['updater_mode']=='online-test' or flag_variant(r)!='m0e0' else '')
     (info/'appinfo.ini').write_text(f'''[Format]\nType=PortableApps.comFormat\nVersion=3.9\n\n[Details]\nName=Compass Portable (VL)\nAppID={C['app_id']}\nPublisher=Compass Authors and independent VL packaging\nHomepage=github.com/Compass-Browser/Compass\nCategory=Internet\nDescription=Chromium-based browser with Arc-style spaces and sidebar\nLanguage=Multilingual\n\n[License]\nShareable=true\nOpenSource=true\nFreeware=true\nCommercialUse=true\n\n[Version]\nPackageVersion={r['package_version']}\nDisplayVersion={display}\n\n[Control]\nIcons=1\nStart=CompassPortable.exe\n''',encoding='utf-8')
     (info/'Launcher/CompassPortable.ini').write_text('[Launch]\nProgramExecutable=Compass\\'+exe.name+'\nWaitForProgram=true\n; Compiled custom launcher implements profile and checkpoint management.\n',encoding='utf-8')
     (source/'installer.ini').write_text('[CheckRunning]\nCloseEXE='+exe.name+'\nCloseName=Compass Portable (VL)\n[MainDirectories]\nRemoveAppDirectory=true\nRemoveOtherDirectory=true\n',encoding='ascii')
@@ -215,7 +215,7 @@ def stage():
     repository=os.environ.get('GITHUB_REPOSITORY',''); require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repository),'GITHUB_REPOSITORY missing')
     custom=ROOT/'help.html'; helpfile=STAGE/'help.html'
     if custom.is_file(): shutil.copy2(custom,helpfile)
-    else: helpfile.write_text(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Compass Portable (VL)</title></head><body><h1>Compass Portable (VL)</h1><p>Independent package, {html.escape(display)}. Start CompassPortable.exe, not the internal browser. {html.escape(profile_path(r))} holds this configuration’s browser profile. Optional flags are experimental; never use real credentials. Back up Data while closed.</p><p>Private validation candidate when the upstream updater is enabled; the browser-only update-feed DNS rule is not verified isolation. Direct connections only; do not use on networks requiring a proxy. No VM or adapter changes required. Never use real credentials in test builds; do not use as your daily browser. Do not set the browser as default or import another installed profile.</p><p>Check upstream security releases regularly; stop using this candidate if a security update is available until a reviewed package is built. Updates: <a href="https://github.com/{repository}/releases">independent releases</a>. <a href="https://github.com/Compass-Browser/Compass/issues">Upstream support</a>.</p></body></html>',encoding='utf-8')
+    else: helpfile.write_text(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Compass Portable (VL)</title></head><body><h1>Compass Portable (VL)</h1><p>Independent package, {html.escape(display)}. Start CompassPortable.exe, not the internal browser. {html.escape(profile_path(r))} holds this configuration’s browser profile. Optional flags are experimental; never use real credentials. Back up Data while closed.</p><p>Validation candidate when the upstream updater is enabled or experimental flags are selected; the browser-only update-feed DNS rule is not verified isolation. Direct connections only; do not use on networks requiring a proxy. No VM or adapter changes required. Never use real credentials in test builds; do not use as your daily browser. Do not set the browser as default or import another installed profile.</p><p>Check upstream security releases regularly; stop using this candidate if a security update is available until a reviewed package is built. Updates: <a href="https://github.com/{repository}/releases">independent releases</a>. <a href="https://github.com/Compass-Browser/Compass/issues">Upstream support</a>.</p></body></html>',encoding='utf-8')
     require(re.search(r'<body\b',helpfile.read_text(encoding='utf-8-sig'),re.I),'OFFICIAL_HELP_INVALID')
     write_json(WORK/'record.json',r)
     print(f'Staged browser: {exe}')
@@ -302,15 +302,20 @@ def reuse():
 def release_plan(r, engine, rebuild=False):
     require(engine in ('custom-nsis','official','both'),'Invalid engine')
     require(r['updater_mode'] in ('online-test','source-disabled'),'Unknown updater mode')
-    suffix=f"v{r['version']}-{r['revision']}-{flag_variant(r)}-portableapps-{engine}" + ("-installer-only" if rebuild else "")
-    if r['updater_mode']=='online-test' or flag_variant(r)!='m0e0':
-        # Private validation releases are not production approvals. Never change visibility.
-        repo=os.environ.get('GITHUB_REPOSITORY','')
-        require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repo),'GITHUB_REPOSITORY missing')
-        require(api('repos/'+repo).get('private') is True,'PRIVATE_RC_REQUIRED: updater-enabled or experimental-flag validation releases require a private repository; use publish=false for artifacts')
-        require(os.environ.get('REQUEST_PRUNE','false').lower()=='false','RC_PRUNE_BLOCKED: pruning is disabled for private validation releases')
-        return {'tag':'portable-rc-'+suffix,'prefix':'portable-rc-','title':'PRIVATE VALIDATION ONLY - '+suffix,'prune':'false'}
-    return {'tag':'portable-'+suffix,'prefix':'portable-v','title':'Compass Portable (VL) - '+suffix,'prune':os.environ.get('REQUEST_PRUNE','false').lower()}
+    version(r['version']); require(re.fullmatch(r'b[0-9]+r[0-9]+',r['revision']),'Invalid revision')
+    variant=flag_variant(r)
+    candidate=r['updater_mode']=='online-test' or variant!='m0e0'
+    prune=os.environ.get('REQUEST_PRUNE','false').lower()
+    require(prune in ('true','false'),'Invalid prune Boolean')
+    # Publisher v1.1.1 scopes retention by prefix. Put configuration BEFORE version.
+    # Preserve legacy tags and keep full ZIP releases separate from installer-only ones.
+    channel='rc' if candidate else 'prod'
+    kind='installer-only' if rebuild else 'full'
+    prefix=f'portable-{channel}-{variant}-portableapps-{engine}-{kind}-v'
+    tag=f"{prefix}{r['version']}-{r['revision']}"
+    title=('VALIDATION ONLY - NOT PRODUCTION - ' if candidate else 'Compass Portable (VL) - ')+tag
+    # No repository visibility API call or restriction; caller chooses visibility.
+    return {'tag':tag,'prefix':prefix,'title':title,'prune':prune}
 
 def check_release_absent(tag):
     repo=os.environ['GITHUB_REPOSITORY']
@@ -327,7 +332,7 @@ def publish_gate(engine, rebuild=False):
         a=ROOT/'production-acceptance.json'; require(a.is_file(),'PRODUCTION_BLOCKED: exact-build acceptance record required')
         v=json.loads(a.read_text()); require(v.get('build_id')==r['build_id'] and all(v.get(k) is True for k in ('updater_isolation','platform_identity','both_installer_upgrades','runtime_portability','redistribution_review','rollback_review')),'PRODUCTION_BLOCKED: manual acceptance is incomplete or for different inputs')
     else:
-        print('PRIVATE VALIDATION ONLY: not production approved; updater isolation and/or experimental flags unverified.')
+        print('VALIDATION ONLY: not production approved; updater isolation and/or experimental flags unverified.')
     check_release_absent(plan['tag'])
     with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as f:
         for k,v in plan.items(): f.write(f'{k}={v}\n')

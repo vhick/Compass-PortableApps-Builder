@@ -1,17 +1,19 @@
 test_absolute_native_compiler_source (test_builder.LauncherRegressionTests.test_absolute_native_compiler_source) ... ok
 test_browser_launch_flags (test_builder.LauncherRegressionTests.test_browser_launch_flags) ... ok
 test_compiler_preflight_before_download (test_builder.LauncherRegressionTests.test_compiler_preflight_before_download) ... ok
+test_candidate_prune_scope (test_builder.OnlineModeTests.test_candidate_prune_scope) ... ok
+test_candidate_release_plan (test_builder.OnlineModeTests.test_candidate_release_plan) ... ok
 test_feed_change_fails_closed (test_builder.OnlineModeTests.test_feed_change_fails_closed) ... ok
+test_invalid_prune_rejected (test_builder.OnlineModeTests.test_invalid_prune_rejected) ... ok
 test_metadata_mode_mismatch_rejected (test_builder.OnlineModeTests.test_metadata_mode_mismatch_rejected) ... ok
 test_no_network_adapter_gate (test_builder.OnlineModeTests.test_no_network_adapter_gate) ... ok
-test_private_rc_plan (test_builder.OnlineModeTests.test_private_rc_plan) ... ok
-test_private_rc_prune_refused (test_builder.OnlineModeTests.test_private_rc_prune_refused) ... ok
+test_production_prefix_distinct (test_builder.OnlineModeTests.test_production_prefix_distinct) ... ok
 test_production_requires_acceptance (test_builder.OnlineModeTests.test_production_requires_acceptance) ... ok
-test_public_or_unknown_visibility_rejected (test_builder.OnlineModeTests.test_public_or_unknown_visibility_rejected) ... ok
 test_published_checksum_formats (test_builder.OnlineModeTests.test_published_checksum_formats) ... ok
-test_release_gate_outputs_private_plan (test_builder.OnlineModeTests.test_release_gate_outputs_private_plan) ... ok
+test_release_gate_outputs_candidate_plan (test_builder.OnlineModeTests.test_release_gate_outputs_candidate_plan) ... ok
 test_release_gate_rejects_incomplete (test_builder.OnlineModeTests.test_release_gate_rejects_incomplete) ... ok
 test_smoke_and_online_rules_separate (test_builder.OnlineModeTests.test_smoke_and_online_rules_separate) ... ok
+test_visibility_independent_release (test_builder.OnlineModeTests.test_visibility_independent_release) ... ok
 test_warning_not_suppressed (test_builder.OnlineModeTests.test_warning_not_suppressed) ... ok
 test_workflow_publish_uses_validated_plan (test_builder.OnlineModeTests.test_workflow_publish_uses_validated_plan) ... ok
 test_all_variants_zip_and_build_identity (test_builder.OptionalFlagTests.test_all_variants_zip_and_build_identity) ... ok
@@ -20,7 +22,7 @@ test_default_and_independent_boolean_inputs (test_builder.OptionalFlagTests.test
 test_invalid_manifest_selection (test_builder.OptionalFlagTests.test_invalid_manifest_selection) ... ok
 test_launcher_selects_flags_and_separate_state (test_builder.OptionalFlagTests.test_launcher_selects_flags_and_separate_state) ... ok
 test_variant_metadata_mismatch_rejected (test_builder.OptionalFlagTests.test_variant_metadata_mismatch_rejected) ... ok
-test_variant_release_tags_distinct_and_private (test_builder.OptionalFlagTests.test_variant_release_tags_distinct_and_private) ... ok
+test_variant_release_tags_distinct_and_candidate (test_builder.OptionalFlagTests.test_variant_release_tags_distinct_and_candidate) ... ok
 test_variant_smoke_mismatch_rejected (test_builder.OptionalFlagTests.test_variant_smoke_mismatch_rejected) ... ok
 test_workflow_inputs_only_in_full_build (test_builder.OptionalFlagTests.test_workflow_inputs_only_in_full_build) ... ok
 test_ambiguous_asset (test_builder.ResolverTests.test_ambiguous_asset) ... ok
@@ -40,7 +42,7 @@ test_user_data_rejected (test_builder.ZipTests.test_user_data_rejected) ... ok
 test_zip_validation (test_builder.ZipTests.test_zip_validation) ... ok
 
 ----------------------------------------------------------------------
-Ran 40 tests in 0.040s
+Ran 42 tests in 0.039s
 
 OK
-PRIVATE VALIDATION ONLY: not production approved; updater isolation and/or experimental flags unverified.
+VALIDATION ONLY: not production approved; updater isolation and/or experimental flags unverified.

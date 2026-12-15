@@ -104,7 +104,7 @@ internal static class Launcher {
                     Safe(consent);
                     if(File.Exists(consent)) Check(File.ReadAllText(consent)=="Experimental online test accepted\n","Invalid test acknowledgement; close Compass and review Data.");
                     else {
-                        if(MessageBox.Show("Private validation candidate. The built-in installer updater is still enabled; the feed restriction is not guaranteed. Use a disposable profile, no real credentials and a direct connection. Continue testing?","Compass Portable (VL) - Test",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return 2;
+                        if(MessageBox.Show("Validation candidate (not production-approved). The built-in installer updater is still enabled; the feed restriction is not guaranteed. Use a disposable profile, no real credentials and a direct connection. Continue testing?","Compass Portable (VL) - Test",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return 2;
                         using(var marker=new FileStream(consent,FileMode.CreateNew,FileAccess.Write,FileShare.None)) { byte[] accepted=Encoding.ASCII.GetBytes("Experimental online test accepted\n");marker.Write(accepted,0,accepted.Length);marker.Flush(true); }
                     }
                 }

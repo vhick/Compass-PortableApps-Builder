@@ -1,3 +1,5 @@
 # Notices
 
 Independent development/test packaging; not affiliated with or certified by Compass or PortableApps.com. Compass source repository identifies BSD 3-Clause licensing. The builder retrieves the exact upstream LICENSE at the resolved source commit into Other/Source and retains extracted binary files and notices, but complete Chromium and third-party license/trademark/redistribution review of the actual payload remains required before distribution. Review the upstream browser's chrome://credits as well. No Chrome++ source, DLL or GPL dependency included. Shared installer and publisher source remains at its own upstream repositories and licenses. Generated launcher/builder code is provided for the user's use and modification; no warranty of fitness, portable credential behavior or production security. Do not distribute test builds as production browsers.
+
+Public or private validation release support does not confer redistribution rights. Review the actual binary notices, dependencies and installer terms before publishing or uploading public artifacts. Candidate releases are not production browsers; use disposable profiles without real credentials.
