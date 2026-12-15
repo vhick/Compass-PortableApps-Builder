@@ -25,6 +25,10 @@ test_variant_metadata_mismatch_rejected (test_builder.OptionalFlagTests.test_var
 test_variant_release_tags_distinct_and_candidate (test_builder.OptionalFlagTests.test_variant_release_tags_distinct_and_candidate) ... ok
 test_variant_smoke_mismatch_rejected (test_builder.OptionalFlagTests.test_variant_smoke_mismatch_rejected) ... ok
 test_workflow_inputs_only_in_full_build (test_builder.OptionalFlagTests.test_workflow_inputs_only_in_full_build) ... ok
+test_native_read_only_probe (test_builder.ProcessOwnershipRegressionTests.test_native_read_only_probe) ... ok
+test_shutdown_and_startup_diagnostics (test_builder.ProcessOwnershipRegressionTests.test_shutdown_and_startup_diagnostics) ... ok
+test_uncertain_process_not_ignored (test_builder.ProcessOwnershipRegressionTests.test_uncertain_process_not_ignored) ... ok
+test_windows_probe_preflight_wiring (test_builder.ProcessOwnershipRegressionTests.test_windows_probe_preflight_wiring) ... ok
 test_ambiguous_asset (test_builder.ResolverTests.test_ambiguous_asset) ... ok
 test_archive_path_guard (test_builder.ResolverTests.test_archive_path_guard) ... ok
 test_arm_excluded (test_builder.ResolverTests.test_arm_excluded) ... ok
@@ -42,7 +46,7 @@ test_user_data_rejected (test_builder.ZipTests.test_user_data_rejected) ... ok
 test_zip_validation (test_builder.ZipTests.test_zip_validation) ... ok
 
 ----------------------------------------------------------------------
-Ran 42 tests in 0.039s
+Ran 46 tests in 0.045s
 
 OK
 VALIDATION ONLY: not production approved; updater isolation and/or experimental flags unverified.

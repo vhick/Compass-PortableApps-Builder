@@ -1,6 +1,6 @@
 {
-  "builder_revision": "b1r6",
-  "local_fixture_tests_passed": 42,
+  "builder_revision": "b1r7",
+  "local_fixture_tests_passed": 46,
   "production_status": "blocked-upstream-updater-enabled",
   "windows_runtime_validated": false,
   "platform_identity_validated": false,
@@ -39,5 +39,15 @@
     "source": "logs_133945750365.zip",
     "error": "PRIVATE_RC_REQUIRED",
     "packaging_reached": false
-  }
+  },
+  "b1r6_failed_run": {
+    "source": "logs_133951516127.zip",
+    "error": "Cannot establish ownership of an existing browser process",
+    "windows_compilation": "passed",
+    "flag_variant": "m1e1",
+    "optional_flag_literals": "not found; support unverified",
+    "smoke": "failed",
+    "packaging_reached": false
+  },
+  "b1r7_windows_probe_tests": "pending"
 }

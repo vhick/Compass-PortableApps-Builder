@@ -22,6 +22,13 @@ if($PreflightOnly){
     & $csc @probeArgs
     if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $probe -PathType Leaf)){throw 'LAUNCHER_PREFLIGHT_COMPILE_FAILED'}
     Write-Host 'Launcher source compile preflight passed.'
+    $ownershipSource=(Resolve-Path -LiteralPath (Join-Path $repo 'tests\OwnershipTests.cs')).ProviderPath
+    $ownershipProbe=Join-Path $temp 'OwnershipTests.exe'
+    $ownershipArgs=@('/nologo','/target:exe','/platform:x64','/r:System.Management.dll','/r:System.Windows.Forms.dll','/main:OwnershipTests',"/out:$ownershipProbe",$source,$ownershipSource)
+    & $csc @ownershipArgs
+    if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $ownershipProbe -PathType Leaf)){throw 'OWNERSHIP_TEST_COMPILE_FAILED'}
+    & $ownershipProbe
+    if($LASTEXITCODE -ne 0){throw 'OWNERSHIP_TEST_FAILED'}
   } finally {Remove-Item -LiteralPath $temp -Recurse -Force}
   return
 }

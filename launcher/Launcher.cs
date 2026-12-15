@@ -10,6 +10,7 @@ using System.Windows.Forms;
 using System.Management;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.InteropServices;
 
 internal static class Launcher {
     static string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -62,17 +63,84 @@ internal static class Launcher {
         } else Check(!Directory.Exists(profile)||!Directory.EnumerateFileSystemEntries(profile).Any(),"Existing untracked profile. Back it up and use the documented manual migration procedure.");
         using(FileStream f=new FileStream(Path.Combine(ledger,version+".started"),FileMode.CreateNew,FileAccess.Write,FileShare.None)) { byte[] b=Encoding.ASCII.GetBytes(version);f.Write(b,0,b.Length);f.Flush(true); }
     }
-    // Check only processes whose executable lives under this package's App/Compass.
-    // No process from another installation is killed or modified.
-    static bool BrowserRunning(string exe) {
-        string prefix=Path.GetDirectoryName(exe).TrimEnd('\\')+"\\";
-        using(var search=new ManagementObjectSearcher("SELECT ExecutablePath,Name FROM Win32_Process")) using(var rows=search.Get()) {
-            foreach(ManagementObject row in rows) using(row) {
-                string path=row["ExecutablePath"] as string;
-                if(path!=null && path.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)) return true;
-                if(path==null && String.Equals(row["Name"] as string,Path.GetFileName(exe),StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Cannot establish ownership of an existing browser process. Close it or run under your normal account.");
+    // Query only; never terminate or modify any process, and never request elevation.
+    const uint QueryLimited = 0x1000, Synchronize = 0x00100000;
+    const uint WaitSignaled = 0, WaitTimeout = 258;
+    [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true, ExactSpelling=true)]
+    static extern bool QueryFullProcessImageNameW(IntPtr handle, uint flags, StringBuilder path, ref uint size);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern bool GetExitCodeProcess(IntPtr handle,out uint code);
+    // A query-only handle may be available when SYNCHRONIZE is denied.
+    static uint ProcessStatus(IntPtr handle,bool canWait) {
+        if(canWait) return WaitForSingleObject(handle,0);
+        uint code; return GetExitCodeProcess(handle,out code) ? (code==259 ? WaitTimeout : WaitSignaled) : UInt32.MaxValue;
+    }
+    internal enum ProbeState { Exited, KnownPath, Unknown }
+    internal static ProbeState ProbeProcess(uint pid, out string path, out string detail) {
+        path=null; detail="";
+        bool canWait=true;
+        IntPtr handle=OpenProcess(QueryLimited|Synchronize,false,pid);
+        if(handle==IntPtr.Zero && Marshal.GetLastWin32Error()==5) {
+            canWait=false;handle=OpenProcess(QueryLimited,false,pid);
+        }
+        if(handle==IntPtr.Zero) {
+            int error=Marshal.GetLastWin32Error(); detail="OpenProcess error "+error;
+            // A vanished nonzero PID returns ERROR_INVALID_PARAMETER, not access denied.
+            if(pid!=0 && error==87) {
+                try {using(var p=Process.GetProcessById((int)pid)) {if(p.HasExited) return ProbeState.Exited;}}
+                catch(ArgumentException) {return ProbeState.Exited;}
+                catch(InvalidOperationException) {}
+                catch(System.ComponentModel.Win32Exception) {}
             }
-        } return false;
+            return ProbeState.Unknown;
+        }
+        try {
+            uint wait=ProcessStatus(handle,canWait);
+            if(wait==WaitSignaled) return ProbeState.Exited;
+            if(wait!=WaitTimeout) {detail="WaitForSingleObject result "+wait;return ProbeState.Unknown;}
+            uint size=32768; var buffer=new StringBuilder((int)size);
+            if(!QueryFullProcessImageNameW(handle,0,buffer,ref size)) {
+                int error=Marshal.GetLastWin32Error();detail="QueryFullProcessImageNameW error "+error;
+                return ProcessStatus(handle,canWait)==WaitSignaled ? ProbeState.Exited : ProbeState.Unknown;
+            }
+            wait=ProcessStatus(handle,canWait);
+            if(wait==WaitSignaled) return ProbeState.Exited;
+            if(wait!=WaitTimeout) {detail="WaitForSingleObject result "+wait;return ProbeState.Unknown;}
+            path=buffer.ToString();return ProbeState.KnownPath;
+        } finally {CloseHandle(handle);}
+    }
+    internal static bool IsOwnedPath(string path,string prefix) {
+        return !String.IsNullOrEmpty(path) && path.StartsWith(prefix,StringComparison.OrdinalIgnoreCase);
+    }
+    // WMI is a snapshot: an exiting Chromium child can have a null image path.
+    // Recheck its PID with a read-only native handle and retry transient uncertainty.
+    // Unknown live candidates still fail closed; do not simply ignore null paths.
+    static bool BrowserRunning(string exe,string phase) {
+        string appRoot=Path.GetFullPath(Path.Combine(root,"App","Compass"));
+        string prefix=appRoot.TrimEnd('\\')+"\\";
+        var names=new HashSet<string>(Directory.GetFiles(appRoot,"*.exe",SearchOption.AllDirectories).Select(Path.GetFileName),StringComparer.OrdinalIgnoreCase);
+        names.Add(Path.GetFileName(exe));
+        for(int attempt=0;attempt<8;attempt++) {
+            var unknown=new List<string>();
+            using(var search=new ManagementObjectSearcher("SELECT ProcessId,ExecutablePath,Name FROM Win32_Process")) using(var rows=search.Get()) {
+                foreach(ManagementObject row in rows) using(row) {
+                    string wmiPath=row["ExecutablePath"] as string, name=row["Name"] as string;
+                    if(!IsOwnedPath(wmiPath,prefix) && !(String.IsNullOrEmpty(wmiPath) && names.Contains(name))) continue;
+                    uint pid=Convert.ToUInt32(row["ProcessId"]); string path,detail;
+                    ProbeState status=ProbeProcess(pid,out path,out detail);
+                    if(status==ProbeState.Exited) continue;
+                    if(status==ProbeState.KnownPath) {if(IsOwnedPath(path,prefix)) return true;continue;}
+                    // Even if WMI had a path, an inaccessible live PID must not be treated as absent.
+                    unknown.Add("PID "+pid+" ("+name+", "+detail+")");
+                }
+            }
+            if(unknown.Count==0) return false;
+            if(attempt==7) throw new InvalidOperationException("PROCESS_OWNERSHIP_UNRESOLVED ["+phase+"]: "+String.Join("; ",unknown.ToArray())+". Close the identified process normally and retry; no process was terminated.");
+            Thread.Sleep(500);
+        }
+        throw new InvalidOperationException("Unexpected process ownership state");
     }
     static bool Allowed(string a) {
         if(a=="--new-window"||a=="--incognito"||a=="about:blank"||a=="chrome://version"||a=="chrome://credits") return true;
@@ -95,7 +163,7 @@ internal static class Launcher {
             foreach(string a in args) if(!smoke) Check(Allowed(a),"Unsupported argument (portable/security settings cannot be overridden): "+a);
             string lockPath=Path.Combine(data,"launcher.lock"); Safe(lockPath);
             using(var guard=new FileStream(lockPath,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)) {
-                Check(!BrowserRunning(exe),"Close the browser from this portable folder before launching again.");
+                Check(!BrowserRunning(exe,"before-launch"),"Close the browser from this portable folder before launching again.");
                 TreeSafe(data);
                 // Reuse the same acknowledgement for the same upstream version and mitigation.
                 if(test&&!smoke) {
@@ -135,7 +203,9 @@ internal static class Launcher {
                 psi.UseShellExecute=false;psi.WorkingDirectory=Path.GetDirectoryName(exe);psi.EnvironmentVariables["TEMP"]=tmp;psi.EnvironmentVariables["TMP"]=tmp;
                 using(var p=Process.Start(psi)) {
                     Check(p!=null,"Browser failed to start");p.WaitForExit();int code=p.ExitCode;
-                    while(BrowserRunning(exe)) Thread.Sleep(1000);
+                    // Require two clear scans so a closing child cannot race folder relocation.
+                    int clear=0;
+                    while(clear<2) {clear=BrowserRunning(exe,"after-browser-exit") ? 0 : clear+1; if(clear<2) Thread.Sleep(500);}
                     return code;
                 }
             }

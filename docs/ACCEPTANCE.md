@@ -1,4 +1,4 @@
-# Windows acceptance checklist — b1r6
+# Windows acceptance checklist — b1r7
 
 The first full build uses `publish=false`; choose `both` to validate the two shared engines. A successful build is not production acceptance. Keep screenshots and a test log with the exact upstream tag, commit, binary SHA, builder revision, build_id, compiler, runner and Platform version.
 
@@ -38,3 +38,6 @@ Run full build with publish=true only after these gates pass. The shared publish
 
 ## Optional flags (only if enabled)
 Run each desired combination with publish=false in a separate disposable folder. In chrome://version inspect the two flags and Profile Path. Check that the default profile and another variant are unchanged. Restart and relocate the package; check the new profile's disposable bookmarks and empty-directory sentinel. Reinstall the same combination and verify Data remains. Passing these checks proves forwarding and storage separation, not actual machine-ID or encryption behavior. Never use real credentials. No production publishing for experimental flags.
+
+### Process ownership regression
+Verify the Windows preflight reports `Windows ownership probe tests passed`, then both smoke copies complete. Confirm the launcher does not interfere with a separate Compass installation and refuses a conflicting instance in the same portable folder. If the new `PROCESS_OWNERSHIP_UNRESOLVED` error appears, preserve its phase/PID/name/Win32 diagnostic and stop. Do not bypass the smoke test.
