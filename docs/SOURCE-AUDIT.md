@@ -103,3 +103,11 @@ The new executable specifies .NET Framework 4.8 in its assembly target. Windows 
 - [Microsoft long-path support and per-app overrides](https://learn.microsoft.com/en-us/dotnet/framework/migration-guide/retargeting/4.6.x#long-path-support)
 - [Microsoft path normalization](https://learn.microsoft.com/en-us/dotnet/framework/migration-guide/mitigation-path-normalization)
 - [Windows extended drive and UNC paths](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation)
+
+## b1r12 storage audit
+
+The confirmed b1r9 source archive had SHA-256 `9b4eb3871cc8497e51b6e65c757f467e81776c31e5cdddc27f6652de138f5aa6`. In launcher/Launcher.cs, Checkpoint called CopyVerified on the entire profile. Walk copied all descendants. The --disk-cache-dir argument put PortableCache directly inside that tree. The launcher retained every completed and interrupted copy. The new rules in [PORTABILITY.md](PORTABILITY.md) reduce repeated writes while keeping the original browser storage layout.
+
+Chromium identifies the [Windows user data and cache locations](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/user_data_dir.md), [GPU caches and their path scope](https://chromium.googlesource.com/chromium/src/gpu/+/a87b5b88ab025e6773ed4861574045d866319e78) and [generated code cache](https://chromium.googlesource.com/chromium/src/+/HEAD/content/browser/storage_partition_impl.cc). The exclusion policy is deliberately narrow. Web application data and storage partitions can contain irreplaceable content.
+
+This revision starts from b1r9. It preserves the original missing-history and downgrade checks, flags, updater mitigation, packaging pins and publishing controls. Neither b1r10 nor b1r11 is an upgrade prerequisite.

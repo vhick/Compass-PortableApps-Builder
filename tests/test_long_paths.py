@@ -21,30 +21,32 @@ class LongPathTests(unittest.TestCase):
         cs=(P/'launcher/Launcher.cs').read_text()
         self.assertIn('TargetFramework(".NETFramework,Version=v4.8")',cs)
         self.assertIn('Walk(p,null,null)',cs)
-        self.assertIn('Walk(src,dst,null)',cs)
+        self.assertIn('Walk(src,dst,null,inventory)',cs)
         self.assertIn('Walk(appRoot,null,names)',cs)
         self.assertIn('IoPath(source)',cs)
         self.assertIn('IoPath(target)',cs)
         self.assertIn('Safe(item,true)',cs)
         self.assertIn('FileAttributes.ReparsePoint',cs)
         self.assertIn('File.Copy(item,dest,false)',cs)
-        self.assertIn('Hash(item)==Hash(dest)',cs)
+        self.assertIn('string digest=Hash(item)',cs)
+        self.assertIn('digest==Hash(dest)',cs)
         self.assertIn('Directory.Move(IoPath(partial)',cs)
         self.assertIn('"--user-data-dir="+profile',cs)
         self.assertNotIn('IoPath(',cs.split('var flags=new List<string>',1)[1].split('using(var p=Process.Start',1)[0])
         self.assertNotIn('LongPathsEnabled',cs)
-        self.assertNotIn('Directory.Delete(',cs)
-        self.assertNotIn('File.Delete(',cs)
+        outside=cs.split('static void RetireOne(')[0]+cs.split('static void RetireOlder(')[1]
+        self.assertNotIn('Directory.Delete(',outside)
+        self.assertNotIn('File.Delete(',outside)
 
     def test_metadata_after_verified_backup(self):
         cs=(P/'launcher/Launcher.cs').read_text()
         self.assertLess(cs.index('CopyVerified(profile,partial)'),cs.index('Directory.Move(IoPath(partial)'))
-        self.assertLess(cs.index('Directory.Move(IoPath(partial)'),cs.index('FileMode.CreateNew'))
+        self.assertLess(cs.index('Directory.Move(IoPath(partial)'),cs.index('WriteOnce(target+'))
         self.assertIn('lastPathChars=',cs)
         self.assertIn('profile backup and verification',cs)
 
     def test_long_smoke_required(self):
-        b.require_long_smoke({'long_profile_path_chars':381})
+        b.require_long_smoke({'long_profile_path_chars':381,'managed_backups_retained':1,'checkpoint_rotation':True,'portable_cache_excluded':True})
         for invalid in (None,True,0,259,300,'401',32767):
             with self.subTest(invalid=invalid),self.assertRaisesRegex(RuntimeError,'LONG_PROFILE_SMOKE_MISSING'):
                 b.require_long_smoke({'long_profile_path_chars':invalid})

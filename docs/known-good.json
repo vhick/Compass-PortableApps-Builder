@@ -1,6 +1,6 @@
 {
-  "builder_revision": "b1r9",
-  "local_fixture_tests_passed": 52,
+  "builder_revision": "b1r12",
+  "local_fixture_tests_passed": 62,
   "production_status": "blocked-upstream-updater-enabled",
   "windows_runtime_validated": false,
   "platform_identity_validated": false,
@@ -53,11 +53,13 @@
   "canonical_profile": "Data/Profile",
   "b1r8_windows_checkpoint_tests": "pending",
   "b1r8_windows_runtime": "user reports launch failed after update, path too long, exact stage unknown",
-  "b1r9_windows_checkpoint_tests": "pending",
-  "b1r9_windows_runtime": "pending",
+  "b1r9_windows_checkpoint_tests": "Previous run 52903924434 recorded long path smoke. No new rotation evidence from b1r9.",
+  "b1r9_windows_runtime": "User confirmed working after pointing PortableApps Platform at the correct installer. Working baseline.",
   "updater_review": {
     "tag": "v20261226.1200",
     "manual_only_setting": "none found in Windows update paths reviewed",
     "main_start_and_updater_match_tag_at_review": true
-  }
+  },
+  "b1r9_builder_sha256": "9b4eb3871cc8497e51b6e65c757f467e81776c31e5cdddc27f6652de138f5aa6",
+  "b1r12_windows_runtime": "Pending full Windows build, desktop confirmation and upgrade verification."
 }

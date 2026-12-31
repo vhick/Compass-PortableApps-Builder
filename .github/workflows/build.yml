@@ -53,13 +53,13 @@ jobs:
           if ($LASTEXITCODE) { throw 'Python preflight failed' }
           python -m unittest discover -s tests -v
           if ($LASTEXITCODE) { throw 'Regression tests failed' }
-      - name: Compile launcher and test long paths, upgrades and recovery
+      - name: Compile launcher and test long paths, backups and cleanup safety
         run: ./scripts/compile.ps1 -PreflightOnly
       - name: Resolve stable release, verify asset and stage payload
         run: python scripts/build.py stage
       - name: Compile launcher and extract upstream icon
         run: ./scripts/compile.ps1
-      - name: Run Compass on Windows and verify relocated long profile paths
+      - name: Verify Compass on Windows, cache exclusions and backup rotation
         run: ./scripts/smoke.ps1
       - name: Generate independent validated PortableApps ZIP
         id: zip
@@ -74,7 +74,7 @@ jobs:
           output-dir: work/installers/custom
           engine: custom-nsis
           running-exe: ${{ steps.zip.outputs.running_exe }}
-          package-revision: b1r9
+          package-revision: b1r12
           timeout-seconds: '1800'
       - name: Verify and retain custom-nsis output
         if: ${{ !cancelled() && steps.custom.outcome == 'success' }}
@@ -89,7 +89,7 @@ jobs:
           output-dir: work/installers/official
           engine: official
           running-exe: ${{ steps.zip.outputs.running_exe }}
-          package-revision: b1r9
+          package-revision: b1r12
           timeout-seconds: '1800'
       - name: Verify and retain official output
         if: ${{ !cancelled() && steps.official.outcome == 'success' }}

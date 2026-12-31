@@ -46,9 +46,59 @@ $deepEmpty=Join-Path $longDir 'empty/nested'
 $deepMarker=Join-Path $longDir 'saved.txt'
 [IO.Directory]::CreateDirectory($deepEmpty) | Out-Null
 [IO.File]::WriteAllText($deepMarker,'preserve long path')
+# Force two backups without changing the browser's actual arguments.
+# All files here are disposable and outside the package staging directory.
+$profileDir=Join-Path $relocated $profileRel
+$backupRoot=Join-Path $relocated 'Data/Checkpoints'
+$flags=Join-Path $relocated 'Data/profile-flags.txt'
+$prior=if($variant -ceq 'm0e0'){'m1e0'}else{'m0e0'}
+$cacheProbe=Join-Path $profileDir 'PortableCache/compass-check/omit-me.txt'
+[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($cacheProbe)) | Out-Null
+[IO.File]::WriteAllText($cacheProbe,'temporary')
+$deepRelative=[IO.Path]::GetRelativePath($profileDir,$longDir)
+function Verify-Backup([string]$expectedState) {
+  $dirs=@(Get-ChildItem -LiteralPath $backupRoot -Directory -Force)
+  if($dirs.Count -ne 1 -or $dirs[0].Name -cnotmatch '^vl-[0-9]{8}\.[0-9]{4}-[a-f0-9]{12}$'){throw 'Expected one managed checkpoint'}
+  $backup=$dirs[0].FullName
+  if(![IO.File]::Exists($backup+'.sha256')){throw 'Backup receipt missing'}
+  if([IO.Directory]::Exists((Join-Path $backup 'PortableCache'))){throw 'Unnecessary cache in backup'}
+  if((Get-FileHash -LiteralPath (Join-Path $backup 'Local State') -Algorithm SHA256).Hash -cne $expectedState){throw 'Backup state differs from pre-launch profile'}
+  $deep=Join-Path $backup $deepRelative
+  if(![IO.Directory]::Exists((Join-Path $deep 'empty/nested')) -or [IO.File]::ReadAllText((Join-Path $deep 'saved.txt')) -cne 'preserve long path'){throw 'Long paths or empty folders lost in backup'}
+  return $backup
+}
+$stateBefore=(Get-FileHash -LiteralPath (Join-Path $profileDir 'Local State') -Algorithm SHA256).Hash
+[IO.File]::AppendAllText($flags,$prior+[Environment]::NewLine)
 Run-Smoke $relocated
 if(![IO.Directory]::Exists($deepEmpty) -or [IO.File]::ReadAllText($deepMarker) -cne 'preserve long path'){throw 'Long profile path regression'}
+$first=Verify-Backup $stateBefore
+$stateBefore=(Get-FileHash -LiteralPath (Join-Path $profileDir 'Local State') -Algorithm SHA256).Hash
+[IO.File]::AppendAllText($flags,$prior+[Environment]::NewLine)
+Run-Smoke $relocated
+$second=Verify-Backup $stateBefore
+if($first -ceq $second -or [IO.Directory]::Exists($first) -or [IO.File]::Exists($first+'.sha256')){throw 'Previous verified backup was not rotated'}
+Run-Smoke $relocated
+if((Verify-Backup $stateBefore) -cne $second){throw 'Repeat launch duplicated a checkpoint'}
+if(@([IO.File]::ReadAllLines($flags))[-1] -cne $variant){throw 'Final flag record differs from the selected workflow options'}
+Write-Host 'Verified two cache-free checkpoints, one retained backup, and unchanged restart.'
 Write-Host "Final launcher passed populated profile smoke with a $($longDir.Length)-character directory."
 if(!(Test-Path (Join-Path $relocated "$profileRel/portable-empty-test/nested")) -or (Get-Content (Join-Path $relocated "$profileRel/portable-marker.txt") -Raw).Trim() -ne 'persisted smoke marker'){throw 'Profile relocation lost sentinel'}
 if((Snapshot $hostRoots) -cne $before){throw 'Known host browser directory changed; manual source audit needed'}
-[ordered]@{passed=$true;flag_variant=$variant;headless_execution=$true;profile_initialized=$true;folder_relocation=$true;long_profile_path_chars=$longDir.Length;empty_directory_preserved=$true;known_host_directory_snapshot=$true;network_guard='headless wildcard diagnostic only';online_feed_isolation='not run';cross_drive='not run';installer_upgrade='not run';platform_updater='not run'} | ConvertTo-Json | Set-Content work/smoke.json -Encoding utf8NoBOM
+[ordered]@{
+  passed=$true
+  flag_variant=$variant
+  headless_execution=$true
+  profile_initialized=$true
+  folder_relocation=$true
+  long_profile_path_chars=$longDir.Length
+  empty_directory_preserved=$true
+  checkpoint_rotation=$true
+  portable_cache_excluded=$true
+  managed_backups_retained=1
+  known_host_directory_snapshot=$true
+  network_guard='headless wildcard diagnostic only'
+  online_feed_isolation='not run'
+  cross_drive='not run'
+  installer_upgrade='not run'
+  platform_updater='not run'
+} | ConvertTo-Json | Set-Content work/smoke.json -Encoding utf8NoBOM

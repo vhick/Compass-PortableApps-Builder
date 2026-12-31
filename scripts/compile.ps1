@@ -50,6 +50,9 @@ $launcher=Join-Path $stage 'CompassPortable.exe';$ico=Join-Path $info 'appicon.i
 $compileArgs=$commonArgs+@("/win32icon:$ico","/out:$launcher",$source)
 & $csc @compileArgs
 if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $launcher -PathType Leaf)){throw 'LAUNCHER_FINAL_COMPILE_FAILED'}
+$desc=(Get-Item -LiteralPath $launcher).VersionInfo.FileDescription
+if($desc -cne "Compass Portable (VL) Launcher $($r.revision)"){throw "Unexpected launcher revision in $desc"}
+Write-Host "Verified $desc"
 $sigBrowser=Get-AuthenticodeSignature -FilePath $exe
 $sigSetup=Get-AuthenticodeSignature -FilePath (Join-Path (Join-Path $PWD 'work') $r.asset)
 if($sigBrowser.Status -eq 'HashMismatch' -or $sigSetup.Status -eq 'HashMismatch'){throw 'Upstream Authenticode hash mismatch'}

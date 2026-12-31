@@ -1,8 +1,16 @@
-# Windows acceptance checklist — b1r9
+# Windows acceptance checklist — b1r12
 
 The first full build uses `publish=false`; choose `both` to validate the two shared engines. A successful build is not production acceptance. Keep screenshots and a test log with the exact upstream tag, commit, binary SHA, builder revision, build_id, compiler, runner and Platform version.
 
+## Storage test on a disposable copy
+
+Use a separate copy of the b1r9 installation with non-sensitive data. Close Compass before each upgrade. Verify the b1r12 file description in Properties. If the cleanup message appears, test No first. Confirm the old folders remain. Remove only keep-legacy.txt in the disposable copy and relaunch. Approve cleanup after saving a separate backup. Check that one new vl- directory and its receipt exist and the old approved directories are gone. Reopen and verify the same backup remains. Confirm normal bookmarks, extensions and spaces. Never test deletion on the only copy of a profile.
+
 ## Automated checks in CI
+
+- [ ] C# preflight covers the b1r9 and b1r8 folder names, approval and refusal, insufficient space, unrelated contents, changed backups and a failed copy.
+- [ ] The packaged launcher runs twice with simulated flag history in a disposable copy, replacing the previous verified backup. It then restarts with unchanged settings. Only one managed backup and receipt remain. It omits PortableCache, preserves Local State and retains a long file and empty folder.
+- [ ] Build record includes checkpoint_rotation, portable_cache_excluded and managed_backups_retained equal to 1.
 - [ ] Both shared tags resolve to the pinned immutable commits.
 - [ ] Actual C# source-only preflight compiled before browser download.
 - [ ] Long-path C# preflight exercises the real checkpoint code with a path longer than 300 characters, nested empty directories, a locked source file and a successful retry. Check the test output before trusting the backup.

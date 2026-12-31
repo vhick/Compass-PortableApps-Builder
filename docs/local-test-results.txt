@@ -44,6 +44,16 @@ test_native_rejected (test_builder.ZipTests.test_native_rejected) ... ok
 test_tampering (test_builder.ZipTests.test_tampering) ... ok
 test_user_data_rejected (test_builder.ZipTests.test_user_data_rejected) ... ok
 test_zip_validation (test_builder.ZipTests.test_zip_validation) ... ok
+test_commit_before_retirement (test_checkpoint_policy.PolicyTests.test_commit_before_retirement) ... ok
+test_exclusions_are_backup_only (test_checkpoint_policy.PolicyTests.test_exclusions_are_backup_only) ... ok
+test_installer_only_rejects_unproven_zip (test_checkpoint_policy.PolicyTests.test_installer_only_rejects_unproven_zip) ... ok
+test_legacy_requires_evidence_and_choice (test_checkpoint_policy.PolicyTests.test_legacy_requires_evidence_and_choice) ... ok
+test_names_are_disjoint_and_anchored (test_checkpoint_policy.PolicyTests.test_names_are_disjoint_and_anchored) ... ok
+test_protect_storage_and_lookalikes (test_checkpoint_policy.PolicyTests.test_protect_storage_and_lookalikes) ... ok
+test_pruning_is_scoped_and_nonrecursive (test_checkpoint_policy.PolicyTests.test_pruning_is_scoped_and_nonrecursive) ... ok
+test_rotation_evidence_is_mandatory (test_checkpoint_policy.PolicyTests.test_rotation_evidence_is_mandatory) ... ok
+test_scoped_cache_names (test_checkpoint_policy.PolicyTests.test_scoped_cache_names) ... ok
+test_windows_checks_run_on_selected_build (test_checkpoint_policy.PolicyTests.test_windows_checks_run_on_selected_build) ... ok
 test_both_windows_checks_wired (test_long_paths.LongPathTests.test_both_windows_checks_wired) ... ok
 test_extended_io_separate_from_command_line (test_long_paths.LongPathTests.test_extended_io_separate_from_command_line) ... ok
 test_long_smoke_required (test_long_paths.LongPathTests.test_long_smoke_required) ... ok
@@ -52,7 +62,7 @@ test_reproduces_old_backup_length_problem (test_long_paths.LongPathTests.test_re
 test_updater_control_hints_are_review_only (test_long_paths.LongPathTests.test_updater_control_hints_are_review_only) ... ok
 
 ----------------------------------------------------------------------
-Ran 52 tests in 0.100s
+Ran 62 tests in 0.109s
 
 OK
 VALIDATION ONLY: not production approved; updater isolation and/or experimental flags unverified.

@@ -1,4 +1,4 @@
-# Validation evidence through b1r9
+# Validation evidence through b1r12
 
 ## Confirmed b1r2 baseline
 The supplied `logs_133858388006.zip` (run 49519366789, 2026-12-15) records 18 passing regression tests, both shared pins verified, successful C# preflight and launcher compilation, stable Compass 20261201.2033 / Chromium 159.0.8154.34 / commit dae362a192bc03134e8e710fb3c9b8f6d7f870b2, successful headless/relocation smoke, independent ZIP, validated custom NSIS PAF and complete requested output set. PAF SHA-256: 8b97bc3f78f5c9bc1d1f5bc74918913499ab5c828cded07605c8834c61510bd0. Artifact ID 16867643491. User reports offline GUI launch works. Neither official installer execution nor actual upgrade, online updater isolation, Platform identity, publication or complete host containment is established. Preserve b1r2 kit and artifact as rollback reference.
@@ -34,3 +34,9 @@ The user reported a successful build followed by two launcher path-length errors
 Local checks cover 52 Python fixture and source checks, including a path that exceeds the old limit only during backup, source and release controls, smoke evidence, and installer-only ZIP rejection when the new smoke evidence is missing. The local test results are in local-test-results.txt.
 
 Windows checks supplied for the next full build include the compiled ownership and checkpoint test, deep Unicode paths, nested empty directories, a locked file and retry, a moved browser folder and a populated long-path profile in the final launcher. These Windows checks have not been run in the authoring environment. A passing workflow still requires an interactive reopening of a copy of the affected profile to confirm the user's specific problem is resolved. Actual installer upgrades, updater isolation and public distribution remain unverified.
+
+## b1r12 storage checks
+
+The user confirmed that b1r9 works after selecting the right installer. The supplied b1r9 archive matched its saved checksum. All 52 baseline Python tests passed. The updated package has 62 passing local Python fixture and source checks, including scoped cache paths, retained storage types, rotation order, metadata requirements and installer-only rejection of incomplete evidence. The Windows C# tests and actual browser smoke tests are included in the full workflow. These tests were not run in this Linux environment. Check the Windows workflow result and a disposable desktop copy before using the update on your main installation.
+
+No actual user profile was accessed. No files on the user's Windows drive were moved or removed. Space savings depend on the contents of each profile and the number of old checkpoints. Updater isolation, physical installer upgrades and PortableApps Platform behavior remain manual checks.

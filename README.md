@@ -1,14 +1,20 @@
-# Compass PortableApps Builder b1r9
+# Compass PortableApps Builder b1r12
 
-Independent Windows x64 packaging for Compass. This update addresses the launcher’s 248/260-character path error when an existing profile contains deep folders or the backup path grows during an upgrade. All builds use **CompassPortable.vl/Data/Profile**. No system registry changes, extra profile, VM or new workflow option are needed.
+This Windows x64 builder is based on the working b1r9 LongPathFix release. It keeps one active profile in `CompassPortable.vl/Data/Profile` and one verified managed backup under `Data/Checkpoints`. It skips the browser caches listed in [the backup rules](docs/PORTABILITY.md#what-gets-backed-up). It never empties the live cache. The installer choices, optional flags, updater rule and AppID are unchanged.
 
-## Updating from b1r8
+## Upgrade from b1r9
 
-1. Close Compass. Keep a complete backup of the old portable folder, including Data, version records, hidden files and any unfinished backups. A separate copy protects you if the browser updates a database on first launch.
-2. Extract the builder ZIP into your **builder repository**. Keep its hidden .git folder. Commit and push all changed files including the new test in tests.
-3. Run **Build Compass PortableApps** with the same optional settings as before. Leave Publish and Prune off for this test. Installer-only rebuilding reuses a launcher and cannot apply this fix.
-4. Extract the resulting portable ZIP to a new, short location, for example D:/Test/CompassPortable.vl. Copy your complete old Data folder into the fresh package before opening it. Keep the old copy intact. See [copy help](docs/TROUBLESHOOTING.md) if Explorer complains.
-5. Start CompassPortable.exe, check your bookmarks and spaces, close and reopen. The first upgrade may take time while the launcher copies and verifies your profile. If it fails, check the newest entry in Data/launcher-errors.log.
+1. Close Compass and keep a verified copy of your working b1r9 folder on another drive. The old backups can contain private browser data. Keep the copy private.
+2. Extract this kit into your builder repository. Include `.github/workflows`, commit the changes and push. Keep your repository's `.git` folder.
+3. In GitHub Actions run **Build Compass PortableApps**. Use your usual flag settings. Leave Publish and Prune off during testing. An installer-only run would reuse the previous launcher.
+4. Download the `compass-portableapps` artifact. Use the new b1r12 installer for the correct `CompassPortable.vl` folder after verifying your backup. Alternatively extract the inner browser ZIP in a separate location and copy Data before first launch. Avoid copying old checkpoints to the new folder if you have already archived them on another drive.
+5. Open the new `CompassPortable.exe` directly. Right-click it and check Properties → Details for **Compass Portable (VL) Launcher b1r12** if you have several downloads. Make sure the PortableApps menu opens that copy.
+
+## Reclaim space
+
+When recognized older backups are present, the launcher asks once whether to replace them. Choose **Yes** only if you have saved everything you want from those copies elsewhere. After it verifies a new space-saving snapshot of your current profile, the launcher **permanently removes the approved older copies**. You lose those older restore points on this drive. Choose **No** to leave them in place. See [the storage guide](docs/TROUBLESHOOTING.md#running-out-of-space) for insufficient space or old partial folders.
+
+The first copy needs temporary free space. Later Compass upgrades and optional flag changes automatically replace the last unchanged managed backup after verifying a new one. Opening the same version again with the same flags does not create a backup. GitHub's Prune setting affects releases only.
 
 The launcher uses .NET Framework 4.8, which comes with Windows 11. It uses extended path syntax internally for the file scan and backup. Compass itself receives ordinary drive paths. A short package location still helps Explorer, installers and browser components with separate path limits. The builder extracts the verified stable upstream mini-installer without running setup. The existing Windows update-feed restriction remains in place. See the [updater review](docs/SOURCE-AUDIT.md#b1r9-windows-updater-review).
 
@@ -32,7 +38,7 @@ The launcher uses .NET Framework 4.8, which comes with Windows 11. It uses exten
 
 Always `CompassPortable.vl/Data/Profile`, with `Data/Runtime`, `Data/Versions`, `Data/Checkpoints` and a small flags record. Use the same AppID for all builds. Back up the entire Data directory while closed. For ZIP upgrades extract into a new parent and copy Data; for PAF upgrades verify actual Data retention. See [migration and rollback](docs/PORTABILITY.md) if you used an earlier ExperimentalProfiles path. Never merge browser databases. Keep the old folder until the upgrade is verified.
 
-Installer-only rebuild: use Actions > Installer-only rebuild and provide a same-repository full-build b1r9 Actions run ID (artifact still available) or b1r9 full-release tag. Select installer engine. The source ZIP's original optional settings are inherited. Previous revisions require their matching builder checkout; do not rebrand older ZIPs as b1r9. No browser recompilation.
+Installer-only rebuild: use Actions > Installer-only rebuild and provide a same-repository full-build b1r12 Actions run ID (artifact still available) or b1r12 full-release tag. Select installer engine. The source ZIP's original optional settings are inherited. Previous revisions require their matching builder checkout; do not rebrand older ZIPs as b1r12. No browser recompilation.
 
 ## Limitations
 

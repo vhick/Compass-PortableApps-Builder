@@ -125,7 +125,10 @@ def updater_review(start, updater):
 def require_long_smoke(smoke):
     length=smoke.get('long_profile_path_chars')
     require(type(length) is int and 300<length<32767,
-            'LONG_PROFILE_SMOKE_MISSING: run the full b1r9 build with its Windows test')
+            'LONG_PROFILE_SMOKE_MISSING: run the full b1r12 build with its Windows test')
+    require(smoke.get('checkpoint_rotation') is True and smoke.get('portable_cache_excluded') is True
+            and type(smoke.get('managed_backups_retained')) is int and smoke['managed_backups_retained']==1,
+            'CHECKPOINT_ROTATION_MISSING: use a full build that verified both backup replacement and cache exclusion')
 
 def resolve():
     all_r=[]
@@ -238,7 +241,7 @@ def stage():
     repository=os.environ.get('GITHUB_REPOSITORY',''); require(re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',repository),'GITHUB_REPOSITORY missing')
     custom=ROOT/'help.html'; helpfile=STAGE/'help.html'
     if custom.is_file(): shutil.copy2(custom,helpfile)
-    else: helpfile.write_text(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Compass Portable (VL)</title></head><body><h1>Compass Portable (VL)</h1><p>Independent package, {html.escape(display)}. Start CompassPortable.exe. Browser data always lives in Data/Profile. Back up Data while Compass is closed before updating or changing optional flags.</p><p>Optional flag support is unverified; disabling encryption may expose credentials or make existing credentials unreadable. The updater feed restriction is not verified isolation; direct connections only. Chromium may show a security warning. Check upstream security releases regularly and update manually. Do not use validation packages for sensitive browsing.</p><p>Updates: <a href="https://github.com/{repository}/releases">independent releases</a>. <a href="https://github.com/Compass-Browser/Compass/issues">Upstream support</a>. See Other/Source/PORTABILITY.md for migration.</p></body></html>',encoding='utf-8')
+    else: helpfile.write_text(f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Compass Portable (VL)</title></head><body><h1>Compass Portable (VL)</h1><p>Independent package, {html.escape(display)}. Start CompassPortable.exe. The active profile stays in Data/Profile. Data/Checkpoints keeps one verified managed backup, excluding selected caches. Approve old backup removal only if you have a separate copy and no longer need those restore points. Back up Data while Compass is closed before updating or changing optional flags.</p><p>Optional flag support is unverified; disabling encryption may expose credentials or make existing credentials unreadable. The updater feed restriction is not verified isolation; direct connections only. Chromium may show a security warning. Check upstream security releases regularly and update manually. Do not use validation packages for sensitive browsing.</p><p>Updates: <a href="https://github.com/{repository}/releases">independent releases</a>. <a href="https://github.com/Compass-Browser/Compass/issues">Upstream support</a>. See Other/Source/PORTABILITY.md for migration.</p></body></html>',encoding='utf-8')
     require(re.search(r'<body\b',helpfile.read_text(encoding='utf-8-sig'),re.I),'OFFICIAL_HELP_INVALID')
     write_json(WORK/'record.json',r)
     print(f'Staged browser: {exe}')

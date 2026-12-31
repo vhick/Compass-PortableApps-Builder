@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Text;
 using System.Diagnostics;
 using System.Threading;
@@ -14,6 +15,9 @@ using System.Runtime.InteropServices;
 // csc.exe is invoked directly without an MSBuild project. Explicitly select
 // modern System.IO defaults before the CLR first uses any path helpers.
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
+
+[assembly: System.Reflection.AssemblyTitle("Compass Portable (VL) Launcher b1r12")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.0.12")]
 
 internal static class Launcher {
     static string root = AppDomain.CurrentDomain.BaseDirectory;
@@ -46,9 +50,47 @@ internal static class Launcher {
           catch(DirectoryNotFoundException) { if(required) throw; }
         return null;
     }
+    // Exact, root-relative exclusions apply only to the backup. The live tree
+    // is still scanned for links. User-submitted content can contain "Cache"
+    // or end in .tmp, so never match those names anywhere in the tree.
+    static readonly HashSet<string> RootCaches=new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+        "PortableCache","ShaderCache","GrShaderCache","GraphiteDawnCache"
+    };
+    static readonly HashSet<string> BrowserCaches=new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+        "Cache","Code Cache","GPUCache","DawnWebGPUCache","DawnGraphiteCache"
+    };
+    static readonly HashSet<string> SessionFiles=new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+        "DevToolsActivePort","SingletonLock","SingletonCookie","SingletonSocket"
+    };
+    static readonly Regex ProfileName=new Regex(@"\A(?:Default|Profile [0-9]+|Guest Profile|System Profile)\z",
+        RegexOptions.CultureInvariant|RegexOptions.IgnoreCase);
+    internal static bool ExcludeFromBackup(string relative,bool directory) {
+        int sep=relative.IndexOf('\\');
+        if(sep<0) return directory ? RootCaches.Contains(relative) : SessionFiles.Contains(relative);
+        return directory && ProfileName.IsMatch(relative.Substring(0,sep)) &&
+               BrowserCaches.Contains(relative.Substring(sep+1));
+    }
+
+    // Bind the receipt to the folder name, relative paths, empty directories
+    // and verified file contents. No path from a receipt is used for deletion.
+    sealed class Inventory {
+        readonly List<string> rows=new List<string>();
+        public void Add(string relative,string hash) {
+            rows.Add((hash==null ? "D" : "F"+hash)+"|"+relative.Length.ToString(CultureInfo.InvariantCulture)+"|"+relative);
+        }
+        public string Stamp(string name) {
+            rows.Sort(StringComparer.Ordinal);
+            string text="CompassPortable.vl/1\n"+name+"\n"+String.Join("\n",rows.ToArray());
+            using(var sha=SHA256.Create()) return Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(text)));
+        }
+    }
+
     // Check each directory before entering it. Passing null for the destination
     // performs a read-only scan. The stack keeps nesting off the call stack.
-    static void Walk(string source,string target,HashSet<string> executables) {
+    static long Walk(string source,string target,HashSet<string> executables,
+                     Inventory inventory=null,bool measure=false,List<string> removal=null) {
+        long bytes=0;
+        string prefix=IoPath(source)+"\\";
         var pending=new Stack<Tuple<string,string>>();
         pending.Push(Tuple.Create(IoPath(source),target==null ? null : IoPath(target)));
         while(pending.Count>0) {
@@ -64,6 +106,19 @@ internal static class Launcher {
             foreach(string item in Directory.EnumerateFileSystemEntries(src)) {
                 FileAttributes a=Safe(item,true).Value;
                 string name=Path.GetFileName(item);
+                bool directory=(a&FileAttributes.Directory)!=0;
+                string relative=null;
+                if(dst!=null || measure || inventory!=null) {
+                    string absolute=IoPath(item);
+                    Check(absolute.StartsWith(prefix,StringComparison.OrdinalIgnoreCase),"Unexpected backup source path.");
+                    relative=absolute.Substring(prefix.Length);
+                }
+                if((dst!=null || measure) && ExcludeFromBackup(relative,directory)) continue;
+                if(removal!=null) {
+                    Check(directory || (a&FileAttributes.ReadOnly)==0,"Read-only backup file. Retained.");
+                    removal.Add(item);
+                }
+                if(inventory!=null && directory) inventory.Add(relative,null);
                 string dest=dst==null ? null : Path.Combine(dst,name);
                 if((a&FileAttributes.Directory)!=0) {
                     pending.Push(Tuple.Create(item,dest));
@@ -71,13 +126,18 @@ internal static class Launcher {
                     pathChars=dest.Length;
                     File.Copy(item,dest,false);
                     Safe(dest,true);
-                    Check(Hash(item)==Hash(dest),"Checkpoint verification failed: "+item);
+                    string digest=Hash(item);
+                    Check(digest==Hash(dest),"Checkpoint verification failed: "+item);
+                    inventory.Add(relative,digest);
+                } else if(inventory!=null) {
+                    inventory.Add(relative,Hash(item));
                 } else if(executables!=null && name.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)) {
                     executables.Add(Path.GetFileNameWithoutExtension(name));
                 }
                 pathChars=src.Length;
             }
         }
+        return bytes;
     }
     internal static void TreeSafe(string p) {
         phase="profile scan";
@@ -94,12 +154,163 @@ internal static class Launcher {
         b.Append('\\',slash*2);b.Append('"');return b.ToString();
     }
     static string Hash(string f) { using(var sha=SHA256.Create()) using(var stream=File.OpenRead(f)) return Convert.ToBase64String(sha.ComputeHash(stream)); }
-    static void CopyVerified(string src,string dst) {
+    static Inventory CopyVerified(string src,string dst) {
         phase="profile backup and verification";
-        Walk(src,dst,null);
+        var inventory=new Inventory();
+        Walk(src,dst,null,inventory);
+        return inventory;
     }
     static long VersionNumber(string s) { DateTime d; Check(DateTime.TryParseExact(s,"yyyyMMdd.HHmm",CultureInfo.InvariantCulture,DateTimeStyles.None,out d),"Invalid Compass version: "+s); return d.Ticks; }
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true,ExactSpelling=true)]
+    static extern bool GetDiskFreeSpaceExW(string directory,out ulong available,out ulong total,out ulong free);
+    internal static void RequireSpace(long bytes,ulong available) {
+        // Lower bound. Allocation units, directory entries and concurrent writes can use more.
+        Check((ulong)bytes+1048576UL<=available,"Insufficient space for the new backup. "+
+            "Move older backups to another drive first. Keep Data\\Profile and Data\\Versions intact.");
+    }
+    static void CheckSpace(string folder,long bytes) {
+        ulong available,total,free;
+        Check(GetDiskFreeSpaceExW(folder+"\\",out available,out total,out free),
+              "Cannot check available space on the checkpoint drive.");
+        RequireSpace(bytes,available);
+    }
+    static void WriteOnce(string file,string value) {
+        byte[] bytes=Encoding.ASCII.GetBytes(value);
+        using(var f=new FileStream(IoPath(file),FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+            f.Write(bytes,0,bytes.Length);
+            f.Flush(true);
+        }
+    }
+    static readonly Regex ManagedName=new Regex(@"\Avl-[0-9]{8}\.[0-9]{4}-[0-9a-f]{12}\z");
+    static readonly Regex LegacyName=new Regex(@"\A([0-9]{8}\.[0-9]{4})-(?:[0-9a-f]{12}|[0-9a-f]{32})\z");
+    static string Receipt(string name,Inventory inventory) {
+        return "CompassPortable.vl/1 "+name+" "+inventory.Stamp(name);
+    }
+    static string ReadReceipt(string folder) {
+        string file=folder+".sha256";
+        FileAttributes? a=Safe(file);
+        if(!a.HasValue || (a.Value&FileAttributes.Directory)!=0 || new FileInfo(IoPath(file)).Length>160) return null;
+        return File.ReadAllText(IoPath(file));
+    }
+    static bool NonEmptyFile(string file) {
+        FileAttributes? attributes=Safe(file);
+        return attributes.HasValue && (attributes.Value&FileAttributes.Directory)==0 &&
+               new FileInfo(IoPath(file)).Length>0;
+    }
+    static bool HasProfileFiles(string folder) {
+        if(!Safe(folder).HasValue || !NonEmptyFile(Path.Combine(folder,"Local State"))) return false;
+        foreach(string sub in Directory.GetDirectories(IoPath(folder))) {
+            string name=Path.GetFileName(sub);
+            if(name!="Default" && !Regex.IsMatch(name,@"\AProfile [0-9]+\z")) continue;
+            Safe(sub,true);
+            if(NonEmptyFile(Path.Combine(sub,"Preferences"))) return true;
+        }
+        return false;
+    }
+    static bool ReviewLegacy(string[] names) {
+        if(smoke || !Environment.UserInteractive) return false;
+        string shown=String.Join("\n",names.Take(6).ToArray())+(names.Length>6 ? "\n... and "+(names.Length-6)+" more." : "");
+        return MessageBox.Show(
+            "Found "+names.Length+" older Compass backup folder(s) in\n"+Path.Combine(data,"Checkpoints")+"\n\n"+shown+
+            "\n\nCreate one smaller verified backup of your current profile, then permanently remove these older copies?"+
+            "\n\nChoose No if you need older versions or saved anything else inside these folders. Your active profile stays in place.",
+            "Compass Portable (VL) - old backups",MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+    }
+    static void Warn(string name,Exception e) {
+        try {
+            string file=Path.Combine(data,"checkpoint-cleanup.log");
+            Safe(data,true); Safe(file);
+            File.AppendAllText(file,DateTime.UtcNow.ToString("o")+" "+name+" "+e.GetType().Name+" "+e.Message.Replace('\n',' ').Replace('\r',' ')+Environment.NewLine);
+        } catch(IOException) {} catch(UnauthorizedAccessException) {} catch(InvalidOperationException) {}
+    }
+    // b1r8/b1r9 did not write receipts. Only offer recognizable old backups
+    // with a matching validated version record. Never infer permission from a name.
+    static string[] ApprovedLegacy(string folder,string[] markers,Func<string[],bool> review) {
+        string keep=Path.Combine(folder,"keep-legacy.txt");
+        var names=new List<string>();
+        try {
+            if(Safe(keep).HasValue || !HasProfileFiles(profile)) return names.ToArray();
+            var versions=new HashSet<string>(markers.Select(p=>Path.GetFileNameWithoutExtension(p)));
+            foreach(string entry in Directory.GetDirectories(folder)) {
+                string name=Path.GetFileName(entry);
+                Match match=LegacyName.Match(name);
+                if(!match.Success || !versions.Contains(match.Groups[1].Value)) continue;
+                try { if(HasProfileFiles(entry)) names.Add(name); }
+                catch(Exception e) { Warn(name,e); }
+            }
+        } catch(Exception e) { Warn("legacy review",e); }
+        if(names.Count>0) {
+            if(review(names.ToArray())) return names.ToArray();
+            try { WriteOnce(keep,"Retain pre-b1r12 folders. Remove this file to review them again.\r\n"); }
+            catch(Exception e) { Warn("keep legacy",e); }
+        }
+        return new string[0];
+    }
+    // Never do a recursive directory delete. Enumerate and validate the whole
+    // candidate first. A modified tree, link or missing receipt prevents pruning.
+    static void RetireOne(string folder,string name,string current,bool approvedLegacy) {
+        Check(String.Equals(folder,Path.Combine(data,"Checkpoints"),StringComparison.Ordinal) &&
+              !String.Equals(name,current,StringComparison.OrdinalIgnoreCase),"Invalid cleanup scope.");
+        Check(approvedLegacy ? LegacyName.IsMatch(name) : ManagedName.IsMatch(name),"Unrecognized checkpoint.");
+        Safe(data,true); Safe(folder,true);
+        string path=Path.Combine(folder,name);
+        Safe(path,true);
+        string stamp=approvedLegacy ? null : ReadReceipt(path);
+        if(approvedLegacy) Check(HasProfileFiles(path),"Legacy backup changed.");
+        else Check(stamp!=null,"Checkpoint receipt missing.");
+        var items=new List<string>();
+        Inventory actual=approvedLegacy ? null : new Inventory();
+        Walk(path,null,null,actual,false,items);
+        if(!approvedLegacy) Check(stamp==Receipt(name,actual) && stamp==ReadReceipt(path),"Changed checkpoint retained.");
+        string prefix=IoPath(path)+"\\";
+        foreach(string item in items) Check(IoPath(item).StartsWith(prefix,StringComparison.OrdinalIgnoreCase),"Unexpected backup path.");
+        Safe(folder,true); Safe(path,true);
+        // If cleanup is interrupted, the old folder must no longer look complete.
+        string retiring=path+".retiring";
+        Check(!Safe(retiring).HasValue,"An earlier retirement folder exists.");
+        Directory.Move(IoPath(path),IoPath(retiring));
+        string retiredPrefix=IoPath(retiring)+"\\";
+        for(int i=items.Count-1;i>=0;i--) {
+            string item=retiredPrefix+IoPath(items[i]).Substring(prefix.Length);
+            FileAttributes a=Safe(item,true).Value;
+            if((a&FileAttributes.Directory)!=0) Directory.Delete(item,false);
+            else File.Delete(item);
+        }
+        Directory.Delete(IoPath(retiring),false);
+        if(!approvedLegacy && ReadReceipt(path)==stamp) File.Delete(IoPath(path+".sha256"));
+    }
+    static void RetireOlder(string folder,string current,string[] approved) {
+        phase="checkpoint rotation";
+        try {
+            Safe(folder,true);
+            string target=Path.Combine(folder,current);
+            Safe(target,true);
+            Check(ManagedName.IsMatch(current) && HasProfileFiles(target),"Incomplete profile. Earlier copies retained.");
+            Check(ReadReceipt(target)!=null,"Missing replacement receipt.");
+            var permitted=new HashSet<string>(approved,StringComparer.Ordinal);
+            foreach(string candidate in Directory.GetDirectories(folder)) {
+                string name=Path.GetFileName(candidate);
+                bool legacy=permitted.Contains(name);
+                if(name==current || (!legacy && !ManagedName.IsMatch(name))) continue;
+                try { RetireOne(folder,name,current,legacy); }
+                catch(Exception e) { Warn(name,e); }
+            }
+        } catch(Exception e) { Warn("cleanup",e); }
+        // A locked or protected old folder must not trigger a new full copy on
+        // every startup. Retain leftovers for manual review after a decision.
+        if(approved.Length>0 && approved.Any(n=>Directory.Exists(Path.Combine(folder,n)))) {
+            try {
+                Safe(folder,true);
+                WriteOnce(Path.Combine(folder,"keep-legacy.txt"),"See Data\\checkpoint-cleanup.log before reviewing old copies again.\r\n");
+            } catch(Exception e) { Warn("keep legacy",e); }
+        }
+    }
+
     internal static void Checkpoint(string version,string variant) {
+        Checkpoint(version,variant,ReviewLegacy);
+    }
+    internal static void Checkpoint(string version,string variant,Func<string[],bool> review) {
         phase="version check";
         VersionNumber(version);
         bool hasProfile=Safe(profile).HasValue;
@@ -114,15 +325,33 @@ internal static class Launcher {
         string oldMode=modes.LastOrDefault()??"m0e0";
         if(previous!=null) Check(VersionNumber(version)>=VersionNumber(previous),"Downgrade refused. Restore a matching pre-upgrade Data backup into a separate copy.");
         else Check(!hasProfile||!Directory.EnumerateFileSystemEntries(IoPath(profile)).Any(),"Existing untracked profile. Follow the migration guide and preserve its version ledger.");
-        // Preserve the same profile path. Back it up before either a browser upgrade or flag change.
-        if(hasProfile && (previous!=version || oldMode!=variant)) {
-            string backups=Path.Combine(data,"Checkpoints"); Safe(backups); Directory.CreateDirectory(backups);
-            // Keep retained paths shorter. Never reuse or remove interrupted copies.
-            string name=(previous??version)+"-"+Guid.NewGuid().ToString("N").Substring(0,12);
+        string backups=Path.Combine(data,"Checkpoints");
+        string[] legacy=new string[0];
+        string committed=null;
+        bool populated=hasProfile && Directory.EnumerateFileSystemEntries(IoPath(profile)).Any();
+        if(populated && Safe(backups).HasValue && !smoke) {
+            legacy=ApprovedLegacy(backups,markers,review);
+        }
+        // A confirmed legacy consolidation can run on the very same Compass release.
+        if(populated && (previous!=version || oldMode!=variant || legacy.Length>0)) {
+            phase="check backup space";
+            Safe(backups);
+            Directory.CreateDirectory(backups);
+            CheckSpace(backups,Walk(profile,null,null,null,true));
+            string name="vl-"+previous+"-"+Guid.NewGuid().ToString("N").Substring(0,12);
             string partial=Path.Combine(backups,name+".partial");
-            CopyVerified(profile,partial);
+            string target=Path.Combine(backups,name);
+            Check(!Safe(target).HasValue && !Safe(target+".sha256").HasValue,"Checkpoint name already in use.");
+            Inventory copied=CopyVerified(profile,partial);
             phase="commit verified backup";
-            Directory.Move(IoPath(partial),IoPath(Path.Combine(backups,name)));
+            string receipt=Receipt(name,copied);
+            var checkedCopy=new Inventory();
+            Walk(partial,null,null,checkedCopy);
+            Check(Receipt(name,checkedCopy)==receipt,"Replacement integrity check failed. Earlier copies preserved.");
+            Directory.Move(IoPath(partial),IoPath(target));
+            WriteOnce(target+".sha256",receipt);
+            Check(ReadReceipt(target)==receipt,"Failed to verify checkpoint receipt. Earlier copies preserved.");
+            committed=name;
         }
         phase="record version and flags";
         if(previous!=version) using(FileStream f=new FileStream(Path.Combine(ledger,version+".started"),FileMode.CreateNew,FileAccess.Write,FileShare.None)) { byte[] b=Encoding.ASCII.GetBytes(version);f.Write(b,0,b.Length);f.Flush(true); }
@@ -130,6 +359,8 @@ internal static class Launcher {
             // Append a small record; no NTFS-specific replacement required on removable drives.
             using(var f=new FileStream(modeFile,FileMode.Append,FileAccess.Write,FileShare.None)) {byte[] b=Encoding.ASCII.GetBytes(variant+"\n");f.Write(b,0,b.Length);f.Flush(true);}
         }
+        // Only retire older copies after the replacement AND launch metadata succeeded.
+        if(committed!=null) RetireOlder(backups,committed,legacy);
     }
 
     // Query only; never terminate or modify any process, and never request elevation.
@@ -257,11 +488,11 @@ internal static class Launcher {
                 string log=Path.Combine(data,"launcher-errors.log");
                 int length=pathChars;
                 Safe(data,true); Safe(log);
-                File.AppendAllText(log,DateTime.UtcNow.ToString("o")+" [b1r9] "+phase+" "+
+                File.AppendAllText(log,DateTime.UtcNow.ToString("o")+" [b1r12] "+phase+" "+
                     e.GetType().Name+" 0x"+e.HResult.ToString("X8")+" lastPathChars="+length+
                     " "+e.Message.Replace('\r',' ').Replace('\n',' ')+Environment.NewLine);
             } catch {}
-            if(!smoke) MessageBox.Show(message,"Compass Portable (VL)",MessageBoxButtons.OK,MessageBoxIcon.Error);
+            if(!smoke) MessageBox.Show(message,"Compass Portable (VL) b1r12",MessageBoxButtons.OK,MessageBoxIcon.Error);
             return 1;
         }
     }
