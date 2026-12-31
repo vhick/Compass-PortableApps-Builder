@@ -11,6 +11,10 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.InteropServices;
 
+// csc.exe is invoked directly without an MSBuild project. Explicitly select
+// modern System.IO defaults before the CLR first uses any path helpers.
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
+
 internal static class Launcher {
     static string root = AppDomain.CurrentDomain.BaseDirectory;
     static string data = Path.Combine(root,"Data");
@@ -19,13 +23,65 @@ internal static class Launcher {
     static bool smoke;
     const string UpdateFeedHost = "updates.compassbrowser.org";
     static void Check(bool ok,string message) { if(!ok) throw new InvalidOperationException(message); }
-    static void Safe(string p) {
-        if(File.Exists(p)||Directory.Exists(p)) Check((File.GetAttributes(p)&FileAttributes.ReparsePoint)==0,"Reparse point not supported: "+p);
+    static string phase="initialization";
+    static int pathChars;
+    // Only launcher-owned absolute filesystem paths come here. Keep normal
+    // Windows paths for Chromium, its profile, its environment and process checks.
+    internal static string IoPath(string path) {
+        if(path.StartsWith(@"\\?\",StringComparison.Ordinal)) return path;
+        Check(!path.StartsWith(@"\\.\",StringComparison.Ordinal),"Device paths are unsupported.");
+        if(path.StartsWith(@"\\",StringComparison.Ordinal)) return @"\\?\UNC\"+path.Substring(2);
+        Check(path.Length>=3 && path[1]==':' && path[2]=='\\',"An absolute Windows path is required.");
+        return @"\\?\"+path;
     }
-    static void TreeSafe(string p) {
-        Safe(p); if(!Directory.Exists(p)) return;
-        foreach(string f in Directory.GetFiles(p)) Safe(f);
-        foreach(string d in Directory.GetDirectories(p)) TreeSafe(d);
+    // Exists() can also return false on access and path errors. Distinguish
+    // missing optional roots from failures, so a profile is never skipped.
+    static FileAttributes? Safe(string p, bool required=false) {
+        pathChars=p.Length;
+        try {
+            FileAttributes a=File.GetAttributes(IoPath(p));
+            Check((a&FileAttributes.ReparsePoint)==0,"Reparse point not supported: "+p);
+            return a;
+        } catch(FileNotFoundException) { if(required) throw; }
+          catch(DirectoryNotFoundException) { if(required) throw; }
+        return null;
+    }
+    // Check each directory before entering it. Passing null for the destination
+    // performs a read-only scan. The stack keeps nesting off the call stack.
+    static void Walk(string source,string target,HashSet<string> executables) {
+        var pending=new Stack<Tuple<string,string>>();
+        pending.Push(Tuple.Create(IoPath(source),target==null ? null : IoPath(target)));
+        while(pending.Count>0) {
+            var pair=pending.Pop();
+            string src=pair.Item1,dst=pair.Item2;
+            Safe(src,true);
+            if(dst!=null) {
+                Check(!Safe(dst).HasValue,"Checkpoint target already exists.");
+                Directory.CreateDirectory(dst);
+                Safe(dst,true);
+            }
+            pathChars=src.Length;
+            foreach(string item in Directory.EnumerateFileSystemEntries(src)) {
+                FileAttributes a=Safe(item,true).Value;
+                string name=Path.GetFileName(item);
+                string dest=dst==null ? null : Path.Combine(dst,name);
+                if((a&FileAttributes.Directory)!=0) {
+                    pending.Push(Tuple.Create(item,dest));
+                } else if(dest!=null) {
+                    pathChars=dest.Length;
+                    File.Copy(item,dest,false);
+                    Safe(dest,true);
+                    Check(Hash(item)==Hash(dest),"Checkpoint verification failed: "+item);
+                } else if(executables!=null && name.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)) {
+                    executables.Add(Path.GetFileNameWithoutExtension(name));
+                }
+                pathChars=src.Length;
+            }
+        }
+    }
+    internal static void TreeSafe(string p) {
+        phase="profile scan";
+        if(Safe(p).HasValue) Walk(p,null,null);
     }
     // Windows command-line quoting, including terminal backslashes.
     static string Quote(string s) {
@@ -39,14 +95,14 @@ internal static class Launcher {
     }
     static string Hash(string f) { using(var sha=SHA256.Create()) using(var stream=File.OpenRead(f)) return Convert.ToBase64String(sha.ComputeHash(stream)); }
     static void CopyVerified(string src,string dst) {
-        Safe(src); Check(!Directory.Exists(dst),"Checkpoint target exists"); Directory.CreateDirectory(dst);
-        foreach(string f in Directory.GetFiles(src)) {
-            Safe(f); string t=Path.Combine(dst,Path.GetFileName(f)); File.Copy(f,t,false); Check(Hash(f)==Hash(t),"Checkpoint verification failed: "+f);
-        }
-        foreach(string d in Directory.GetDirectories(src)) CopyVerified(d,Path.Combine(dst,Path.GetFileName(d)));
+        phase="profile backup and verification";
+        Walk(src,dst,null);
     }
     static long VersionNumber(string s) { DateTime d; Check(DateTime.TryParseExact(s,"yyyyMMdd.HHmm",CultureInfo.InvariantCulture,DateTimeStyles.None,out d),"Invalid Compass version: "+s); return d.Ticks; }
     internal static void Checkpoint(string version,string variant) {
+        phase="version check";
+        VersionNumber(version);
+        bool hasProfile=Safe(profile).HasValue;
         string ledger=Path.Combine(state,"Versions"); Safe(ledger); Directory.CreateDirectory(ledger);
         string[] markers=Directory.GetFiles(ledger,"*.started");
         foreach(string marker in markers) { Safe(marker); Check(File.ReadAllText(marker)==Path.GetFileNameWithoutExtension(marker),"Incomplete version marker; restore a verified backup before proceeding."); }
@@ -57,13 +113,18 @@ internal static class Launcher {
         Check(!File.Exists(modeFile)||modes.Length>0,"Incomplete profile flag record; review backup.");
         string oldMode=modes.LastOrDefault()??"m0e0";
         if(previous!=null) Check(VersionNumber(version)>=VersionNumber(previous),"Downgrade refused. Restore a matching pre-upgrade Data backup into a separate copy.");
-        else Check(!Directory.Exists(profile)||!Directory.EnumerateFileSystemEntries(profile).Any(),"Existing untracked profile. Follow the migration guide and preserve its version ledger.");
+        else Check(!hasProfile||!Directory.EnumerateFileSystemEntries(IoPath(profile)).Any(),"Existing untracked profile. Follow the migration guide and preserve its version ledger.");
         // Preserve the same profile path. Back it up before either a browser upgrade or flag change.
-        if(Directory.Exists(profile) && (previous!=version || oldMode!=variant)) {
+        if(hasProfile && (previous!=version || oldMode!=variant)) {
             string backups=Path.Combine(data,"Checkpoints"); Safe(backups); Directory.CreateDirectory(backups);
-            string name=(previous??version)+"-"+Guid.NewGuid().ToString("N"); string partial=Path.Combine(backups,name+".partial");
-            CopyVerified(profile,partial); Directory.Move(partial,Path.Combine(backups,name));
+            // Keep retained paths shorter. Never reuse or remove interrupted copies.
+            string name=(previous??version)+"-"+Guid.NewGuid().ToString("N").Substring(0,12);
+            string partial=Path.Combine(backups,name+".partial");
+            CopyVerified(profile,partial);
+            phase="commit verified backup";
+            Directory.Move(IoPath(partial),IoPath(Path.Combine(backups,name)));
         }
+        phase="record version and flags";
         if(previous!=version) using(FileStream f=new FileStream(Path.Combine(ledger,version+".started"),FileMode.CreateNew,FileAccess.Write,FileShare.None)) { byte[] b=Encoding.ASCII.GetBytes(version);f.Write(b,0,b.Length);f.Flush(true); }
         if(!File.Exists(modeFile)||oldMode!=variant) {
             // Append a small record; no NTFS-specific replacement required on removable drives.
@@ -128,7 +189,8 @@ internal static class Launcher {
     static bool BrowserRunning(string exe) {
         string appRoot=Path.GetFullPath(Path.Combine(root,"App","Compass"));
         string prefix=appRoot.TrimEnd('\\')+"\\";
-        var names=new HashSet<string>(Directory.GetFiles(appRoot,"*.exe",SearchOption.AllDirectories).Select(Path.GetFileNameWithoutExtension),StringComparer.OrdinalIgnoreCase);
+        var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Walk(appRoot,null,names);
         names.Add(Path.GetFileNameWithoutExtension(exe));
         foreach(string name in names) foreach(var p in Process.GetProcessesByName(name)) using(p) {
             string path,detail;
@@ -143,6 +205,7 @@ internal static class Launcher {
     [STAThread] static int Main(string[] args) {
         smoke=args.Length==1 && args[0]=="--portable-smoke";
         try {
+            phase="portable folders and metadata";
             Safe(root); Safe(Path.Combine(root,"App")); Safe(data); Directory.CreateDirectory(data);
             string[] info=File.ReadAllLines(Path.Combine(root,"App","portable-build.txt"));
             Check(info.Length==4,"Invalid portable build metadata"); VersionNumber(info[0]);
@@ -156,9 +219,12 @@ internal static class Launcher {
             foreach(string a in args) if(!smoke) Check(Allowed(a),"Unsupported argument (portable/security settings cannot be overridden): "+a);
             string lockPath=Path.Combine(data,"launcher.lock"); Safe(lockPath);
             using(var guard=new FileStream(lockPath,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)) {
+                phase="application scan";
                 Check(!BrowserRunning(exe),"Close Compass from this portable folder before launching again.");
                 TreeSafe(profile);
-                Checkpoint(info[0],variant); Directory.CreateDirectory(profile);
+                Checkpoint(info[0],variant);
+                phase="prepare browser folders";
+                Directory.CreateDirectory(profile);
                 string tmp=Path.Combine(data,"Runtime");Safe(tmp);Directory.CreateDirectory(tmp);
                 var flags=new List<string>{"--user-data-dir="+profile,"--disk-cache-dir="+Path.Combine(profile,"PortableCache"),"--no-first-run","--no-default-browser-check","--disable-breakpad","--disable-background-mode"};
                 if(machine) flags.Add("--disable-machine-id");
@@ -171,8 +237,11 @@ internal static class Launcher {
                 else flags.AddRange(args);
                 var psi=new ProcessStartInfo(exe,String.Join(" ",flags.Select(Quote).ToArray()));
                 psi.UseShellExecute=false;psi.WorkingDirectory=Path.GetDirectoryName(exe);psi.EnvironmentVariables["TEMP"]=tmp;psi.EnvironmentVariables["TMP"]=tmp;
+                phase="start Compass";
+                pathChars=exe.Length;
                 using(var p=Process.Start(psi)) {
                     Check(p!=null,"Browser failed to start");p.WaitForExit();int code=p.ExitCode;
+                    phase="shutdown scan";
                     // Require two clear scans so a closing child cannot race folder relocation.
                     int clear=0;
                     for(int attempt=0;attempt<60 && clear<2;attempt++) {clear=BrowserRunning(exe) ? 0 : clear+1; if(clear<2) Thread.Sleep(500);}
@@ -181,8 +250,18 @@ internal static class Launcher {
                 }
             }
         } catch(Exception e) {
-            if(!smoke) MessageBox.Show(e.Message,"Compass Portable (VL)",MessageBoxButtons.OK,MessageBoxIcon.Error);
-            try {if(Directory.Exists(data)) File.AppendAllText(Path.Combine(data,"launcher-errors.log"),DateTime.UtcNow.ToString("o")+" "+e.Message+Environment.NewLine);}catch{}
+            string message=e is PathTooLongException
+                ? "Windows rejected a path during "+phase+". Keep Data intact. Try a shorter package location and check Data\\launcher-errors.log."
+                : phase+" - "+e.Message;
+            try {
+                string log=Path.Combine(data,"launcher-errors.log");
+                int length=pathChars;
+                Safe(data,true); Safe(log);
+                File.AppendAllText(log,DateTime.UtcNow.ToString("o")+" [b1r9] "+phase+" "+
+                    e.GetType().Name+" 0x"+e.HResult.ToString("X8")+" lastPathChars="+length+
+                    " "+e.Message.Replace('\r',' ').Replace('\n',' ')+Environment.NewLine);
+            } catch {}
+            if(!smoke) MessageBox.Show(message,"Compass Portable (VL)",MessageBoxButtons.OK,MessageBoxIcon.Error);
             return 1;
         }
     }

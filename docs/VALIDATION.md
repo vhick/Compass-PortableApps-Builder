@@ -1,4 +1,4 @@
-# Validation evidence through b1r8
+# Validation evidence through b1r9
 
 ## Confirmed b1r2 baseline
 The supplied `logs_133858388006.zip` (run 49519366789, 2026-12-15) records 18 passing regression tests, both shared pins verified, successful C# preflight and launcher compilation, stable Compass 20261201.2033 / Chromium 159.0.8154.34 / commit dae362a192bc03134e8e710fb3c9b8f6d7f870b2, successful headless/relocation smoke, independent ZIP, validated custom NSIS PAF and complete requested output set. PAF SHA-256: 8b97bc3f78f5c9bc1d1f5bc74918913499ab5c828cded07605c8834c61510bd0. Artifact ID 16867643491. User reports offline GUI launch works. Neither official installer execution nor actual upgrade, online updater isolation, Platform identity, publication or complete host containment is established. Preserve b1r2 kit and artifact as rollback reference.
@@ -26,3 +26,11 @@ The supplied `logs_133951516127.zip` records 42 passing fixture tests, verified 
 
 ## b1r8 local validation
 46 updated Python static/fixture tests pass, including all four configurations sharing Data/Profile, distinct release identities, no WMI scan or custom consent prompts, flag-change checkpoint ordering and unchanged workflow pins. Both workflow YAML files parse. The Windows preflight now also exercises the real launcher checkpoint routine with a file, nested empty folder, flag change, repeat launch, upgrade and downgrade rejection. That C# test and browser smoke are supplied but have not been executed here. Earlier b1r2 build and b1r3 user-confirmed online launch are the established Windows evidence; later revisions are not assumed working. Public release publishing, actual PAF upgrades, complete host containment and updater isolation remain unverified.
+
+## b1r9 long-path update
+
+The user reported a successful build followed by two launcher path-length errors. The b1r8 ZIP matched the supplied checksum. The old log contained no file path, browser version or stack trace. The upgrade copy and pre-launch scan are likely causes. No personal browser profile was provided or inspected.
+
+Local checks cover 52 Python fixture and source checks, including a path that exceeds the old limit only during backup, source and release controls, smoke evidence, and installer-only ZIP rejection when the new smoke evidence is missing. The local test results are in local-test-results.txt.
+
+Windows checks supplied for the next full build include the compiled ownership and checkpoint test, deep Unicode paths, nested empty directories, a locked file and retry, a moved browser folder and a populated long-path profile in the final launcher. These Windows checks have not been run in the authoring environment. A passing workflow still requires an interactive reopening of a copy of the affected profile to confirm the user's specific problem is resolved. Actual installer upgrades, updater isolation and public distribution remain unverified.

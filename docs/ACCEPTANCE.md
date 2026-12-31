@@ -1,16 +1,18 @@
-# Windows acceptance checklist — b1r8
+# Windows acceptance checklist — b1r9
 
 The first full build uses `publish=false`; choose `both` to validate the two shared engines. A successful build is not production acceptance. Keep screenshots and a test log with the exact upstream tag, commit, binary SHA, builder revision, build_id, compiler, runner and Platform version.
 
 ## Automated checks in CI
 - [ ] Both shared tags resolve to the pinned immutable commits.
 - [ ] Actual C# source-only preflight compiled before browser download.
+- [ ] Long-path C# preflight exercises the real checkpoint code with a path longer than 300 characters, nested empty directories, a locked source file and a successful retry. Check the test output before trusting the backup.
 - [ ] Stable Windows x64 release and SHA-256 verified.
 - [ ] Archive extraction safe and browser PE, DLL and resources discovered.
 - [ ] Actual C# launcher compilation and original icon extraction.
 - [ ] Actual headless browser execution with portable Local State and Preferences.
 - [ ] App contents unchanged during first smoke, known host directory snapshots unchanged.
 - [ ] Second launch from relocated folder, sentinel file and nested empty directories preserved.
+- [ ] The launcher with the upstream icon opens a relocated profile containing a long path. Its measured directory length exceeds 300 in smoke.json.
 - [ ] ZIP manifest, CRC, SHA-256, AppID, metadata and no personal Data validated.
 - [ ] Both shared PAF engines produce distinct validated packages with provenance.
 - [ ] Installer-only workflow accepts original ZIP and reproduces selected output type without compiling the browser.

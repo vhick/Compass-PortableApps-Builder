@@ -44,9 +44,15 @@ test_native_rejected (test_builder.ZipTests.test_native_rejected) ... ok
 test_tampering (test_builder.ZipTests.test_tampering) ... ok
 test_user_data_rejected (test_builder.ZipTests.test_user_data_rejected) ... ok
 test_zip_validation (test_builder.ZipTests.test_zip_validation) ... ok
+test_both_windows_checks_wired (test_long_paths.LongPathTests.test_both_windows_checks_wired) ... ok
+test_extended_io_separate_from_command_line (test_long_paths.LongPathTests.test_extended_io_separate_from_command_line) ... ok
+test_long_smoke_required (test_long_paths.LongPathTests.test_long_smoke_required) ... ok
+test_metadata_after_verified_backup (test_long_paths.LongPathTests.test_metadata_after_verified_backup) ... ok
+test_reproduces_old_backup_length_problem (test_long_paths.LongPathTests.test_reproduces_old_backup_length_problem) ... ok
+test_updater_control_hints_are_review_only (test_long_paths.LongPathTests.test_updater_control_hints_are_review_only) ... ok
 
 ----------------------------------------------------------------------
-Ran 46 tests in 0.042s
+Ran 52 tests in 0.100s
 
 OK
 VALIDATION ONLY: not production approved; updater isolation and/or experimental flags unverified.

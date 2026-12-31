@@ -110,6 +110,23 @@ def check_update_feed(header, manifest, updater):
     hosts=re.findall(rb'kUpdateServer\[\]\s*=\s*"https://([A-Za-z0-9.-]+)"\s*;',header)
     require(hosts==[C['update_feed_host'].encode()] and b'ChannelManifestUrl' in manifest and b'kUpdateServer' in manifest and b'ChannelManifestUrl(' in updater and b'shared_url_loader_factory()' in updater,'UPDATER_FEED_CHANGED: review launcher DNS mitigation before building')
 
+def updater_review(start, updater):
+    """Flag possible new controls for human review. Never trust a string as an opt-out."""
+    signal=re.compile(rb'\b(?:HasSwitch|GetSwitchValue\w*|GetBoolean|GetEnvironmentVariable\w*|'
+                      rb'IsEnabled|HasVar|GetVar)\s*\(|(?:disable|skip|no|manual|automatic)[_-]?(?:auto[_-]?)?updates?\b',re.I)
+    matches={}
+    for name,source in [('start_updater.cc',start),('win_updater.cc',updater)]:
+        lines=[i for i,line in enumerate(source.splitlines(),1)
+               if signal.search(line.split(b'//',1)[0])]
+        if lines:
+            matches[name]=lines[:20]
+    return matches
+
+def require_long_smoke(smoke):
+    length=smoke.get('long_profile_path_chars')
+    require(type(length) is int and 300<length<32767,
+            'LONG_PROFILE_SMOKE_MISSING: run the full b1r9 build with its Windows test')
+
 def resolve():
     all_r=[]
     for page in range(1,21):
@@ -131,6 +148,12 @@ def resolve():
     manifest_header=raw(sha,'browser/updates/update_manifest.h'); manifest_source=raw(sha,'browser/updates/update_manifest.cc')
     if flags[0]=='true': check_update_feed(manifest_header,manifest_source,updater)
     record={'upstream':C['upstream'],'tag':tag,'version':v,'commit':sha,'chromium':engine,'asset':a['name'],'asset_url':expected_url,'asset_sha256':h[7:],'asset_size':a['size'],'release_id':r['id'],'mode':'PORTABLEAPPS','app_id':C['app_id'],'revision':C['revision'],'package_version':package_version(v),'updater_mode':'online-test' if flags[0]=='true' else 'source-disabled','update_feed_host':C['update_feed_host'],'update_manifest_header_sha256':hashlib.sha256(manifest_header).hexdigest(),'update_manifest_source_sha256':hashlib.sha256(manifest_source).hexdigest(),'updater_source_sha256':hashlib.sha256(updater).hexdigest(),'release_gn_sha256':hashlib.sha256(gn.encode()).hexdigest(),'start_updater_sha256':hashlib.sha256(start.encode()).hexdigest(),'packager':C['packager'],'publisher':C['publisher'],'builder_commit':os.environ.get('GITHUB_SHA','local')}
+    record['updater_review_lines']=updater_review(start.encode(),updater)
+    if record['updater_review_lines']:
+        print('::warning::Check possible new updater controls in browser/updates before changing the DNS rule. '
+              +str(record['updater_review_lines']))
+    else:
+        print('Windows updater review: no matching runtime controls in startup and updater scan. Source setting:',flags[0])
     record['optional_flags']=selected_flags()
     # Fingerprint covers all tracked builder inputs, not mutable build output.
     tracked=run(['git','ls-files','-z'],60).split('\0') if (ROOT/'.git').exists() else []
@@ -233,6 +256,7 @@ def finalize():
     r=json.loads((WORK/'record.json').read_text()); require(pe(STAGE/'CompassPortable.exe')==0x8664,'Launcher is not x64 PE')
     require((WORK/'smoke.json').exists(),'Windows smoke evidence missing')
     r['smoke']=json.loads((WORK/'smoke.json').read_text()); require(r['smoke']['passed'] and r['smoke']['flag_variant']==flag_variant(r),'Windows smoke failed or variant mismatch')
+    require_long_smoke(r['smoke'])
     r['files']=app_manifest(STAGE); require('App/AppInfo/appicon.ico' in r['files'],'Icon missing')
     r['build_id']=build_id(r)
     write_json(STAGE/'Other/Source/build-record.json',r)
@@ -257,6 +281,7 @@ def verify_zip(p, destination=None):
         require(r['updater_mode'] in ('online-test','source-disabled') and r['update_feed_host']==C['update_feed_host'],'Unknown updater disposition or feed'); require(z.read(base+'App/portable-build.txt').decode('ascii').splitlines()==launcher_lines(r),'Launcher metadata mismatch')
         require(r.get('optional_flag_support')=='unverified; binary literals are diagnostic only' and isinstance(r.get('optional_flag_evidence'),dict) and set(r['optional_flag_evidence'])==set(FLAG_NAMES) and all(v in ('literal-present-not-verified','literal-not-found-support-unverified') for v in r['optional_flag_evidence'].values()),'Missing or invalid optional flag evidence')
         require(r['package_version']==package_version(r['version']) and r['smoke']['passed'] and r['smoke'].get('flag_variant')==flag_variant(r) and r['build_id']==build_id(r),'Invalid version, build identity or smoke evidence')
+        require_long_smoke(r['smoke'])
         require(re.fullmatch(r'App/Compass/(compass|chrome)\.exe',r['exe'],re.I),'Unexpected browser executable')
         for name in ('CompassPortable.exe',r['exe']):
             with z.open(base+name) as f:

@@ -1,6 +1,6 @@
 {
-  "builder_revision": "b1r8",
-  "local_fixture_tests_passed": 46,
+  "builder_revision": "b1r9",
+  "local_fixture_tests_passed": 52,
   "production_status": "blocked-upstream-updater-enabled",
   "windows_runtime_validated": false,
   "platform_identity_validated": false,
@@ -52,5 +52,12 @@
   "b1r7_windows_probe_tests": "pending",
   "canonical_profile": "Data/Profile",
   "b1r8_windows_checkpoint_tests": "pending",
-  "b1r8_windows_runtime": "pending"
+  "b1r8_windows_runtime": "user reports launch failed after update, path too long, exact stage unknown",
+  "b1r9_windows_checkpoint_tests": "pending",
+  "b1r9_windows_runtime": "pending",
+  "updater_review": {
+    "tag": "v20261226.1200",
+    "manual_only_setting": "none found in Windows update paths reviewed",
+    "main_start_and_updater_match_tag_at_review": true
+  }
 }

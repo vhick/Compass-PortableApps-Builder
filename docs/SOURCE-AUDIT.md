@@ -79,3 +79,27 @@ The launcher uses Microsoft documented OpenProcess, QueryFullProcessImageNameW, 
 
 ## b1r8 simplification
 Previous revision notes above are historical. All flag choices now use the same Data/Profile. A verified checkpoint is made before known flag changes or upstream upgrades. The WMI-wide scan and custom consent popups are removed; the exclusive lock and known-path process checks remain, with bounded shutdown waiting. Unknown processes are not treated as proof of ownership. See PORTABILITY.md. PortableApps format documents Data as the persistent user-data folder: https://portableapps.com/development/portableapps.com_format . No change to shared action pins or updater findings.
+
+## b1r9 Windows updater review
+
+Reviewed 31 December 2026. The Windows release shown as stable was [v20261226.1200](https://github.com/Compass-Browser/Compass/releases/tag/v20261226.1200) with Chromium 159.0.8154.113. GitHub linked the tag to [9000ef2](https://github.com/Compass-Browser/Compass/commit/9000ef2dcaea728d77762fde1f04a696d37eda0e). The supplied launcher log contains no browser version. The builder still selects the newest compatible stable asset dynamically.
+
+| Source | Finding |
+| --- | --- |
+| [Windows release settings](https://github.com/Compass-Browser/Compass/blob/v20261226.1200/config/args/release.gn) and [main](https://github.com/Compass-Browser/Compass/blob/main/config/args/release.gn) | Both set `compass_enable_win_updater = true`. This is a build setting. Setting it in the launcher cannot change an existing Windows binary. |
+| [Browser startup patch](https://github.com/Compass-Browser/Compass/blob/v20261226.1200/patches/chrome-browser-chrome_browser_main.cc.patch) | PostBrowserStart calls StartUpdater on desktop. The Windows patch also calls RemoveProfileDesktopShortcuts. Check host shortcut behavior on a disposable test account before production use. |
+| [Startup code](https://github.com/Compass-Browser/Compass/blob/v20261226.1200/browser/updates/start_updater.cc) and [main](https://github.com/Compass-Browser/Compass/blob/main/browser/updates/start_updater.cc) | Windows dispatch depends on ENABLE_WIN_UPDATER. No runtime off switch was found here. |
+| [Windows updater](https://github.com/Compass-Browser/Compass/blob/v20261226.1200/browser/updates/win_updater.cc) and [main](https://github.com/Compass-Browser/Compass/blob/main/browser/updates/win_updater.cc) | The two retrieved copies matched. StartWinUpdater checks for duplicate startup and missing development-build version/key. The first check runs after two minutes, with a four-hour interval. A channel change or a manual check can also start the process. The command-line switches in RunInstaller apply to setup. |
+| [Upstream update design](https://github.com/Compass-Browser/Compass/blob/main/docs/design/updates.md) | The Windows update channel accepts stable, beta or canary. Unknown values use stable. The documented automatic update toggle belongs to Android. The Windows installer targets the per-user installed copy. |
+
+No supported Windows manual-only setting or launch switch was identified. The existing targeted resolver rule remains on ordinary launches of updater-enabled builds. It can trigger Chromium's warning and cannot guarantee updater isolation. A separate wildcard rule is for the headless smoke copy only. No security warnings are suppressed. The build records possible new switch and preference checks in `updater_review_lines` from the resolved tag's two updater files. This is a review hint with possible false positives and missed changes. It cannot turn off the restriction. Recheck the implementation, the exact binary and actual behavior before removing the rule.
+
+## b1r9 path handling
+
+The old launcher was compiled directly with the Framework compiler without an explicit target framework. Its tree scan and backup used ordinary paths throughout. Adding the old checkpoint folder and temporary suffix increases a typical full path by 59 characters. A local fixture demonstrates an ordinary 229-character file path turning into a 288-character destination. It models the failure mechanism. The two reported log entries do not reveal the precise path or step.
+
+The new executable specifies .NET Framework 4.8 in its assembly target. Windows extended path syntax is confined to local file operations. The application and profile traversals check attributes before following directories. Backups include empty directories and retain SHA-256 verification. The old profile, ledger and incomplete copies stay in place if the file copy fails. No global long-path policy is changed. The short entry point, host filesystem, Explorer, NSIS and Chromium can still have independent restrictions.
+
+- [Microsoft long-path support and per-app overrides](https://learn.microsoft.com/en-us/dotnet/framework/migration-guide/retargeting/4.6.x#long-path-support)
+- [Microsoft path normalization](https://learn.microsoft.com/en-us/dotnet/framework/migration-guide/mitigation-path-normalization)
+- [Windows extended drive and UNC paths](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation)

@@ -37,7 +37,18 @@ if((Snapshot @((Join-Path $test 'App'))) -cne $appBefore){throw 'Browser wrote i
 $empty=Join-Path $test "$profileRel/portable-empty-test/nested";New-Item -ItemType Directory -Path $empty -Force | Out-Null
 $marker=Join-Path $test "$profileRel/portable-marker.txt";Set-Content -LiteralPath $marker 'persisted smoke marker'
 Move-Item -LiteralPath $test -Destination $relocated
+# Exercise the final icon-bearing launcher against a populated profile. These
+# files are only in the disposable second copy, never in the distributable ZIP.
+$longDir=Join-Path $relocated "$profileRel/portable-long-test"
+foreach($letter in 'A','B','C') { $longDir=Join-Path $longDir ($letter * 95) }
+if($longDir.Length -le 300){throw 'Long path fixture too short'}
+$deepEmpty=Join-Path $longDir 'empty/nested'
+$deepMarker=Join-Path $longDir 'saved.txt'
+[IO.Directory]::CreateDirectory($deepEmpty) | Out-Null
+[IO.File]::WriteAllText($deepMarker,'preserve long path')
 Run-Smoke $relocated
+if(![IO.Directory]::Exists($deepEmpty) -or [IO.File]::ReadAllText($deepMarker) -cne 'preserve long path'){throw 'Long profile path regression'}
+Write-Host "Final launcher passed populated profile smoke with a $($longDir.Length)-character directory."
 if(!(Test-Path (Join-Path $relocated "$profileRel/portable-empty-test/nested")) -or (Get-Content (Join-Path $relocated "$profileRel/portable-marker.txt") -Raw).Trim() -ne 'persisted smoke marker'){throw 'Profile relocation lost sentinel'}
 if((Snapshot $hostRoots) -cne $before){throw 'Known host browser directory changed; manual source audit needed'}
-[ordered]@{passed=$true;flag_variant=$variant;headless_execution=$true;profile_initialized=$true;folder_relocation=$true;empty_directory_preserved=$true;known_host_directory_snapshot=$true;network_guard='headless wildcard diagnostic only';online_feed_isolation='not run';cross_drive='not run';installer_upgrade='not run';platform_updater='not run'} | ConvertTo-Json | Set-Content work/smoke.json -Encoding utf8NoBOM
+[ordered]@{passed=$true;flag_variant=$variant;headless_execution=$true;profile_initialized=$true;folder_relocation=$true;long_profile_path_chars=$longDir.Length;empty_directory_preserved=$true;known_host_directory_snapshot=$true;network_guard='headless wildcard diagnostic only';online_feed_isolation='not run';cross_drive='not run';installer_upgrade='not run';platform_updater='not run'} | ConvertTo-Json | Set-Content work/smoke.json -Encoding utf8NoBOM
